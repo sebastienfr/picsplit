@@ -17,9 +17,25 @@ const (
 var (
 	// Default extension maps (lowercase for case-insensitive matching)
 	defaultMovieExtensions = map[string]bool{
+		".mov":  true,
+		".mp4":  true,
+		".m4v":  true,
+		".3gp":  true,
+		".avi":  true,
+		".mts":  true, // AVCHD camcorders
+		".m2ts": true,
+		".mkv":  true,
+		".mpg":  true,
+		".mpeg": true,
+		".wmv":  true,
+	}
+
+	// Videos in the ISO base media format, whose metadata boxes can be read
+	isoMediaExtensions = map[string]bool{
 		".mov": true,
-		".avi": true,
 		".mp4": true,
+		".m4v": true,
+		".3gp": true,
 	}
 
 	defaultRawExtensions = map[string]bool{
@@ -32,6 +48,16 @@ var (
 		".arw": true,
 		".orf": true,
 		".raf": true,
+		".cr3": true, // Canon since 2018
+		".pef": true, // Pentax
+		".srw": true, // Samsung
+		".rwl": true, // Leica
+		".raw": true, // Leica, Panasonic
+		".3fr": true, // Hasselblad
+		".iiq": true, // Phase One
+		".x3f": true, // Sigma
+		".gpr": true, // GoPro
+		".sr2": true, // Sony
 	}
 
 	// Edit data that iPhone exports next to a photo; they follow their photo
@@ -47,6 +73,12 @@ var (
 		".heif": true,
 		".webp": true,
 		".avif": true,
+		".png":  true,
+		".gif":  true,
+		".bmp":  true,
+		".tif":  true,
+		".tiff": true,
+		".jxl":  true, // JPEG XL
 	}
 )
 

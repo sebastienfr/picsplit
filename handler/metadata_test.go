@@ -3,8 +3,10 @@ package handler
 import (
 	"bytes"
 	"encoding/binary"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -170,6 +172,11 @@ func TestExtractMetadata_EXIFOutsideJPEG(t *testing.T) {
 			bytes.Join([][]byte{box("ftyp", []byte("heic")), []byte("Exif\x00\x00infe"), box("mdat", exifBlock)}, nil)},
 		{"WebP EXIF chunk", "IMG_1.WEBP",
 			bytes.Join([][]byte{[]byte("RIFF\x00\x00\x00\x00WEBPVP8 \x04\x00\x00\x00abcdEXIF"), binary.LittleEndian.AppendUint32(nil, uint32(len(tiff))), tiff}, nil)},
+		{"PNG eXIf chunk", "IMG_1.PNG",
+			bytes.Join([][]byte{[]byte("\x89PNG\r\n\x1a\n"), u32be(uint32(len(tiff))), []byte("eXIf"), tiff}, nil)},
+		{"Canon CR3: capture date of CMT2 wins over IFD0 in CMT1", "IMG_1.CR3",
+			bytes.Join([][]byte{box("ftyp", []byte("crx ")),
+				box("CMT1", createMinimalEXIFData(date.Add(time.Hour))[len("Exif\x00\x00"):]), box("CMT2", tiff)}, nil)},
 		{"JPEG with XMP before EXIF", "IMG_1.JPG",
 			bytes.Join([][]byte{{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x22}, []byte("http://ns.adobe.com/xap/1.0/\x00abc"),
 				{0xFF, 0xE1, byte((len(exifBlock) + 2) >> 8), byte(len(exifBlock) + 2)}, exifBlock, {0xFF, 0xD9}}, nil)},
@@ -351,5 +358,71 @@ func TestExtractMetadata_EmptyGPSIsIgnored(t *testing.T) {
 	}
 	if md.GPS != nil {
 		t.Errorf("got GPS %v, want none", *md.GPS)
+	}
+}
+
+// Only ISO media files (MOV, MP4…) are parsed for boxes: other formats use the file time
+func TestExtractMetadata_VideoWithoutReadableMetadata(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "clip.MTS")
+	fileDate := time.Date(2025, 7, 23, 20, 10, 16, 0, time.Local)
+	quickTimeVideo{movieCreation: fileDate.AddDate(-3, 0, 0), creationDate: "2022-07-23T20:10:16+0200"}.write(t, path, fileDate)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	md, err := ExtractMetadata(newDefaultExecutionContext(), path, info)
+	if err != nil || md.Source != DateSourceModTime || !md.DateTime.Equal(fileTime(info)) {
+		t.Errorf("got %v from %v (error %v), want the file time", md.DateTime, md.Source, err)
+	}
+}
+
+func TestCollectMediaFiles_ReportsSkippedFiles(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"IMG_1.JPG", "IMG_1.AAE", ".DS_Store", "notes.txt", "list.TXT", "drawing.svg", "README"} {
+		createTestFileInDir(t, dir, name, name)
+	}
+
+	var logs bytes.Buffer
+	saved := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(saved) })
+
+	files, err := collectMediaFilesWithMetadata(splitConfig(dir), newDefaultExecutionContext())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 {
+		t.Errorf("got %d media files, want 1", len(files))
+	}
+	for _, want := range []string{"count=4", `extensions="(none): 1, .svg: 1, .txt: 2"`} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("log %q does not contain %s", logs.String(), want)
+		}
+	}
+}
+
+func TestSplit_ReportsEditFilesLeftInPlace(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"IMG_1.JPG", "IMG_1.AAE", "IMG_9.AAE", "IMG_A8.DAT"} {
+		createTestFileInDir(t, dir, name, name)
+	}
+
+	var logs bytes.Buffer
+	saved := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(saved) })
+
+	cfg := splitConfig(dir)
+	cfg.MinGroupSize = 1
+	if err := Split(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"edit files left in place", "count=2", `files="IMG_9.AAE, IMG_A8.DAT"`} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("log does not contain %s:\n%s", want, logs.String())
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "IMG_9.AAE")); err != nil {
+		t.Errorf("IMG_9.AAE should stay at the root: %v", err)
 	}
 }

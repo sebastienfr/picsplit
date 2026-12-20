@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **More formats by default**: PNG, GIF, BMP, TIFF and JPEG XL photos; CR3 (Canon), PEF, SRW, RWL, RAW, 3FR, IIQ, X3F, GPR and SR2 RAW files; M4V, 3GP, MTS, M2TS, MKV, MPG and WMV videos
+- **Dates of PNG and Canon CR3 files** are read from their EXIF
+- **Files left in place because of their extension** are reported at the end of the run, counted by extension
+- **iPhone edit files (`.AAE`, `.DAT`) left without their photo** are reported at the end of the run
+
 ### Changed
+- **Go 1.27** is required, and golangci-lint v2 replaces staticcheck in the CI
 - **Dependencies updated**: go-mp4 1.8.0, urfave/cli 2.27.7, progressbar 3.19.1
 - **Fallback date**: the earliest of the file creation and modification times, instead of the modification time alone. Import tools often reset one of them
 - **`merge --force` no longer overwrites different files**: both are kept, the source one with a suffix. Identical files are still kept once

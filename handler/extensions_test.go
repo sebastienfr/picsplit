@@ -327,8 +327,24 @@ func TestNewDefaultExecutionContext(t *testing.T) {
 		t.Error("default context should recognize .nef")
 	}
 
+	for _, name := range []string{"screenshot.png", "image.gif", "scan.bmp", "scan.tif", "photo.jxl"} {
+		if !ctx.isPhoto(name) || ctx.isRaw(name) {
+			t.Errorf("default context should recognize %s as a photo", name)
+		}
+	}
+	for _, name := range []string{"photo.cr3", "photo.pef", "photo.raw"} {
+		if !ctx.isRaw(name) {
+			t.Errorf("default context should recognize %s as RAW", name)
+		}
+	}
+	for _, name := range []string{"clip.m4v", "clip.3gp", "clip.mts", "clip.mkv"} {
+		if !ctx.isMovie(name) {
+			t.Errorf("default context should recognize %s as a video", name)
+		}
+	}
+
 	// Verify it doesn't have custom extensions
-	if ctx.isPhoto("image.png") {
-		t.Error("default context should NOT recognize .png (not in defaults)")
+	if ctx.isPhoto("drawing.svg") {
+		t.Error("default context should NOT recognize .svg (not in defaults)")
 	}
 }

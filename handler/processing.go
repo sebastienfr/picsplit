@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -124,11 +126,11 @@ func processFiles(cfg *Config, ctx *executionContext, files []FileMetadata, fold
 
 // assignSidecars gives each edit file of dir to the media file of the same photo that is
 // closest in time, because photos from another device can share its number.
-// Returns the edit files by media file name.
-func assignSidecars(dir string, mediaFiles []FileMetadata) (map[string][]string, error) {
+// Returns the edit files by media file name, and the edit files without a media file.
+func assignSidecars(dir string, mediaFiles []FileMetadata) (map[string][]string, []string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read directory: %w", err)
+		return nil, nil, fmt.Errorf("failed to read directory: %w", err)
 	}
 
 	byPhoto := make(map[string][]FileMetadata)
@@ -138,6 +140,7 @@ func assignSidecars(dir string, mediaFiles []FileMetadata) (map[string][]string,
 	}
 
 	owners := make(map[string][]string)
+	var unowned []string
 	for _, entry := range entries {
 		if !entry.Type().IsRegular() || !isSidecar(entry.Name()) {
 			continue
@@ -145,6 +148,7 @@ func assignSidecars(dir string, mediaFiles []FileMetadata) (map[string][]string,
 		candidates := byPhoto[photoKey(entry.Name())]
 		info, err := entry.Info()
 		if len(candidates) == 0 || err != nil {
+			unowned = append(unowned, entry.Name())
 			continue
 		}
 
@@ -157,7 +161,27 @@ func assignSidecars(dir string, mediaFiles []FileMetadata) (map[string][]string,
 		}
 		owners[owner.FileInfo.Name()] = append(owners[owner.FileInfo.Name()], filepath.Join(dir, entry.Name()))
 	}
-	return owners, nil
+	return owners, unowned, nil
+}
+
+// reportSidecarsLeft warns about edit files that stay in place because their photo
+// is missing or was not moved
+func reportSidecarsLeft(unowned []string, notAttached map[string][]string) {
+	left := slices.Clone(unowned)
+	for _, sidecars := range notAttached {
+		for _, sidecar := range sidecars {
+			left = append(left, filepath.Base(sidecar))
+		}
+	}
+	if len(left) == 0 {
+		return
+	}
+
+	slices.Sort(left)
+	shown := left[:min(len(left), maxListedFiles)]
+	slog.Warn("edit files left in place, their photo is missing or was not moved",
+		"count", len(left),
+		"files", strings.Join(shown, ", "))
 }
 
 func absDuration(d time.Duration) time.Duration {

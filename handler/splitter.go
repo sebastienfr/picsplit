@@ -138,9 +138,11 @@ func splitInternal(cfg *Config) error {
 	}
 
 	planner := newMovePlanner()
-	if planner.sidecars, err = assignSidecars(cfg.BasePath, mediaFiles); err != nil {
+	var unownedSidecars []string
+	if planner.sidecars, unownedSidecars, err = assignSidecars(cfg.BasePath, mediaFiles); err != nil {
 		return err
 	}
+	defer func() { reportSidecarsLeft(unownedSidecars, planner.sidecars) }()
 
 	var groups []fileGroup
 

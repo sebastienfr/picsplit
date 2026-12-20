@@ -3,9 +3,12 @@ package handler
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -25,6 +28,7 @@ func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMe
 
 	mediaFiles := make([]FileMetadata, 0, len(entries))
 	var exifFailCount int
+	skipped := make(map[string]int) // extension → files left in place
 
 	for _, entry := range entries {
 		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
@@ -37,9 +41,11 @@ func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMe
 			continue
 		}
 
-		// Use context to check if file is a media file
 		if !ctx.isPhoto(info.Name()) && !ctx.isMovie(info.Name()) {
 			slog.Debug("skipping file with unknown extension", "file", info.Name())
+			if !isSidecar(info.Name()) && !isIgnoredFile(info.Name(), ignoredFiles) {
+				skipped[strings.ToLower(filepath.Ext(info.Name()))]++
+			}
 			continue
 		}
 
@@ -78,7 +84,33 @@ func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMe
 		// No global reset - this allows GPS clustering to work with mixed file sets
 	}
 
+	reportSkippedFiles(skipped)
 	return mediaFiles, nil
+}
+
+// maxListedFiles bounds the file names listed in a warning
+const maxListedFiles = 10
+
+// reportSkippedFiles warns about files left in place because of their extension
+func reportSkippedFiles(skipped map[string]int) {
+	if len(skipped) == 0 {
+		return
+	}
+	extensions := slices.Sorted(maps.Keys(skipped))
+	counts := make([]string, 0, len(extensions))
+	total := 0
+	for _, ext := range extensions {
+		name := ext
+		if name == "" {
+			name = "(none)"
+		}
+		counts = append(counts, fmt.Sprintf("%s: %d", name, skipped[ext]))
+		total += skipped[ext]
+	}
+	slog.Warn("files left in place, their extension is not a known photo or video",
+		"count", total,
+		"extensions", strings.Join(counts, ", "),
+		"hint", "add an extension with --photo-ext, --video-ext or --raw-ext")
 }
 
 // sortFilesByDateTime sorts files by ascending date/time (EXIF or ModTime)

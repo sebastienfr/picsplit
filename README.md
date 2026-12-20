@@ -443,10 +443,14 @@ Dates are the clock time at the place of capture, for photos and videos alike: a
 
 | Type | Extensions |
 |------|------------|
-| **Photos** | JPG, JPEG, HEIC, HEIF, WebP, AVIF |
-| **RAW** | NEF, NRW, CR2, CRW, RW2, DNG, ARW, ORF, RAF |
-| **Videos** | MOV, AVI, MP4 |
-| **iPhone edit data** | AAE, DAT: moved next to their photo (`IMG_1234.AAE`, `IMG_O1234.AAE` and `IMG_A1234.DAT` go with `IMG_1234.JPG`), left in place when the photo is not moved |
+| **Photos** | JPG, JPEG, HEIC, HEIF, WebP, AVIF, PNG, GIF, BMP, TIF, TIFF, JXL |
+| **RAW** | NEF, NRW, CR2, CR3, CRW, RW2, DNG, ARW, ORF, RAF, PEF, SRW, RWL, RAW, 3FR, IIQ, X3F, GPR, SR2 |
+| **Videos** | MOV, MP4, M4V, 3GP, AVI, MTS, M2TS, MKV, MPG, MPEG, WMV |
+| **iPhone edit data** | AAE, DAT: moved next to their photo (`IMG_1234.AAE`, `IMG_O1234.AAE` and `IMG_A1234.DAT` go with `IMG_1234.JPG`), left in place, with a warning, when the photo is missing or not moved |
+
+Dates are read from the metadata of every photo format that carries EXIF (PNG and BMP screenshots often have none), and from MOV, MP4, M4V and 3GP videos. Other files use the file creation time.
+
+Files with any other extension stay in place, and the run ends with a warning that lists them by extension.
 
 **+ Custom extensions** via `--photo-ext`, `--video-ext`, `--raw-ext` flags.
 
@@ -690,10 +694,10 @@ Add support for additional file formats at runtime.
 
 ```bash
 # Add custom photo format
-picsplit --photo-ext png ./photos
+picsplit --photo-ext psd ./photos
 
 # Multiple custom extensions (comma-separated)
-picsplit --photo-ext png,bmp --video-ext mkv,webm ./photos
+picsplit --photo-ext psd,svg --video-ext webm ./photos
 
 # Works with merge command
 picsplit merge --raw-ext rwx folder1 folder2 merged
@@ -703,7 +707,7 @@ picsplit merge --raw-ext rwx folder1 folder2 merged
 - Extensions are **additive** (defaults always included)
 - Case-insensitive: `.PNG` = `.png`
 - Max 8 characters, alphanumeric only
-- ⚠️ **Flags must come BEFORE paths**: `picsplit --photo-ext png ./data` ✅
+- ⚠️ **Flags must come BEFORE paths**: `picsplit --photo-ext psd ./data` ✅
 
 ---
 
@@ -980,7 +984,7 @@ rm -rf ./photos/duplicates/
 | `--nomvmov` | `-nmm` | `false` | Don't separate videos into `mov/` folder |
 | `--nomvraw` | `-nmr` | `false` | Don't separate RAW into `raw/` folder |
 | `--separate-orphan` | `-so` | `true` | Separate unpaired RAW files to `orphan/` folder |
-| `--photo-ext` | `-pext` | - | Add custom photo extensions (e.g., `png,bmp`) |
+| `--photo-ext` | `-pext` | - | Add custom photo extensions (e.g., `psd,svg`) |
 | `--video-ext` | `-vext` | - | Add custom video extensions (e.g., `mkv`) |
 | `--raw-ext` | `-rext` | - | Add custom RAW extensions (e.g., `rwx`) |
 

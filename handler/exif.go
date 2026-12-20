@@ -51,7 +51,11 @@ var (
 	// EXIF blocks start with "Exif\0\0" (JPEG, HEIC) or follow a RIFF "EXIF" chunk header (WebP)
 	exifBlockPrefix = []byte("Exif\x00\x00")
 	webpEXIFChunk   = []byte("EXIF")
-	tiffHeaders     = [][]byte{[]byte("II*\x00"), []byte("MM\x00*")}
+	pngEXIFChunk    = []byte("eXIf")
+	// Canon CR3 stores its EXIF directory (with the capture date) in a CMT2 box, IFD0 in CMT1
+	cr3EXIFBox  = []byte("CMT2")
+	cr3IFD0Box  = []byte("CMT1")
+	tiffHeaders = [][]byte{[]byte("II*\x00"), []byte("MM\x00*")}
 
 	// ISO 6709 in decimal degrees, as written by iPhones: +48.8566+002.3522+035.000/
 	iso6709Pattern = regexp.MustCompile(`^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)`)
@@ -135,8 +139,7 @@ func ExtractMetadata(ctx *executionContext, filePath string, info os.FileInfo) (
 			metadata.GPS = gps
 			slog.Debug("extracted GPS coordinates", "file", info.Name(), "lat", gps.Lat, "lon", gps.Lon)
 		}
-	} else if ctx.isMovie(info.Name()) {
-		// Extract video metadata
+	} else if ctx.isMovie(info.Name()) && isoMediaExtensions[strings.ToLower(filepath.Ext(info.Name()))] {
 		dateTime, gps, err := extractVideoMetadata(filePath)
 		if err == nil && isValidDateTime(dateTime) {
 			metadata.DateTime = dateTime
@@ -442,6 +445,9 @@ func exifBlocks(head []byte) [][]byte {
 	}{
 		{exifBlockPrefix, len(exifBlockPrefix)},
 		{webpEXIFChunk, len(webpEXIFChunk) + 4}, // followed by the chunk size
+		{pngEXIFChunk, len(pngEXIFChunk)},
+		{cr3EXIFBox, len(cr3EXIFBox)},
+		{cr3IFD0Box, len(cr3IFD0Box)},
 	}
 
 	for _, m := range markers {
