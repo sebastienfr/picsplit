@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-20
+
 ### Added
 - **More formats by default**: PNG, GIF, BMP, TIFF and JPEG XL photos; CR3 (Canon), PEF, SRW, RWL, RAW, 3FR, IIQ, X3F, GPR and SR2 RAW files; M4V, 3GP, MTS, M2TS, MKV, MPG and WMV videos
 - **Dates of PNG and Canon CR3 files** are read from their EXIF
@@ -823,7 +825,9 @@ Running v2.1.0 on v2.0.0-organized folders will create new folders.
 
 ---
 
-[Unreleased]: https://github.com/sebastienfr/picsplit/compare/v2.10.0...HEAD
+[Unreleased]: https://github.com/sebastienfr/picsplit/compare/v2.12.0...HEAD
+[2.12.0]: https://github.com/sebastienfr/picsplit/compare/v2.11.0...v2.12.0
+[2.11.0]: https://github.com/sebastienfr/picsplit/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/sebastienfr/picsplit/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/sebastienfr/picsplit/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/sebastienfr/picsplit/compare/v2.7.0...v2.8.0
