@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -206,4 +207,52 @@ func TestMerge_ToAnotherVolume(t *testing.T) {
 	if exists(source) {
 		t.Error("the source should be removed")
 	}
+}
+
+// capturePrompts sends the questions of the test to the returned buffer
+func capturePrompts(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var prompts bytes.Buffer
+	saved := promptOutput
+	promptOutput = &prompts
+	t.Cleanup(func() { promptOutput = saved })
+	return &prompts
+}
+
+func TestPrompts_LeaveTheLogs(t *testing.T) {
+	t.Run("merge conflict", func(t *testing.T) {
+		root := t.TempDir()
+		source, target := filepath.Join(root, "a"), filepath.Join(root, "t")
+		createTestFileInDir(t, source, "IMG_1.JPG", "new")
+		createTestFileInDir(t, target, "IMG_1.JPG", "old")
+		prompts, logs := capturePrompts(t), captureLogs(t)
+
+		cfg := &MergeConfig{SourceFolders: []string{source}, TargetFolder: target, Mode: ModeRun, input: strings.NewReader("s\n")}
+		if err := Merge(cfg); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(prompts.String(), "Conflict detected") || strings.Contains(logs.String(), "Choose action") {
+			t.Errorf("the question should go to the prompts only: %q", prompts.String())
+		}
+	})
+
+	t.Run("cleanup confirmation", func(t *testing.T) {
+		prompts := capturePrompts(t)
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved := os.Stdin
+		os.Stdin = r
+		t.Cleanup(func() { os.Stdin = saved })
+		_, _ = w.WriteString("y\n")
+		_ = w.Close()
+
+		if !askConfirmation([]string{"/photos/2025"}) {
+			t.Error("y should confirm")
+		}
+		if !strings.Contains(prompts.String(), "Do you want to remove these empty directories?") || !strings.Contains(prompts.String(), "/photos/2025") {
+			t.Errorf("got prompts %q", prompts.String())
+		}
+	})
 }

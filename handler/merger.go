@@ -324,19 +324,19 @@ func sameContent(conflicts []FileConflict) bool {
 // askUserConflictResolution asks how to resolve the conflicts of one photo (the photo and its companions)
 // Returns: (resolution, applyToAll, error)
 func askUserConflictResolution(reader *bufio.Reader, conflicts []FileConflict) (string, bool, error) {
-	fmt.Println()
+	fmt.Fprintln(promptOutput)
 	for _, conflict := range conflicts {
-		fmt.Printf("⚠️  Conflict detected: %s\n", filepath.Base(conflict.SourcePath))
-		fmt.Printf("   Source: %s (%d bytes)\n", conflict.SourcePath, conflict.SourceInfo.Size())
-		fmt.Printf("   Target: %s (%d bytes)\n", conflict.TargetPath, conflict.TargetInfo.Size())
+		fmt.Fprintf(promptOutput, "⚠️  Conflict detected: %s\n", filepath.Base(conflict.SourcePath))
+		fmt.Fprintf(promptOutput, "   Source: %s (%d bytes)\n", conflict.SourcePath, conflict.SourceInfo.Size())
+		fmt.Fprintf(promptOutput, "   Target: %s (%d bytes)\n", conflict.TargetPath, conflict.TargetInfo.Size())
 	}
-	fmt.Println()
-	fmt.Println("Choose action (it also applies to the RAW, video or edited version of the same photo):")
-	fmt.Println("  [r] Rename source file (keep both)")
-	fmt.Println("  [s] Skip this file (leave it in the source folder)")
-	fmt.Println("  [o] Overwrite (the target version is lost)")
-	fmt.Println("  [a] Apply to all remaining conflicts")
-	fmt.Println("  [q] Quit merge operation")
+	fmt.Fprintln(promptOutput)
+	fmt.Fprintln(promptOutput, "Choose action (it also applies to the RAW, video or edited version of the same photo):")
+	fmt.Fprintln(promptOutput, "  [r] Rename source file (keep both)")
+	fmt.Fprintln(promptOutput, "  [s] Skip this file (leave it in the source folder)")
+	fmt.Fprintln(promptOutput, "  [o] Overwrite (the target version is lost)")
+	fmt.Fprintln(promptOutput, "  [a] Apply to all remaining conflicts")
+	fmt.Fprintln(promptOutput, "  [q] Quit merge operation")
 
 	for {
 		choice, err := readAnswer(reader, "Choice: ")
@@ -360,12 +360,12 @@ func askUserConflictResolution(reader *bufio.Reader, conflicts []FileConflict) (
 				return resolution, false, nil
 			}
 		}
-		fmt.Println("Invalid choice, please try again.")
+		fmt.Fprintln(promptOutput, "Invalid choice, please try again.")
 	}
 }
 
 func readAnswer(reader *bufio.Reader, prompt string) (string, error) {
-	fmt.Print(prompt)
+	fmt.Fprint(promptOutput, prompt)
 	input, err := reader.ReadString('\n')
 	if err != nil {
 		return "", fmt.Errorf("failed to read user input: %w", err)

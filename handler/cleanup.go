@@ -3,6 +3,7 @@ package handler
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -255,6 +256,10 @@ func isProtectedDir(path string) bool {
 	return false
 }
 
+// promptOutput receives the questions asked to the user: stderr, so that they still show
+// when the logs on stdout are redirected to a file
+var promptOutput io.Writer = os.Stderr
+
 // askConfirmation asks user confirmation to remove empty directories
 // Returns true if user confirms, false otherwise
 func askConfirmation(emptyDirs []string) bool {
@@ -262,7 +267,7 @@ func askConfirmation(emptyDirs []string) bool {
 		return false
 	}
 
-	fmt.Println()
+	fmt.Fprintln(promptOutput)
 	slog.Warn("found empty directories",
 		"count", len(emptyDirs),
 		"action", "will be removed if confirmed")
@@ -270,15 +275,15 @@ func askConfirmation(emptyDirs []string) bool {
 	// Display directories (max 10)
 	displayCount := min(len(emptyDirs), 10)
 
-	fmt.Println("\nEmpty directories to remove:")
+	fmt.Fprintln(promptOutput, "\nEmpty directories to remove:")
 	for i := range displayCount {
-		fmt.Printf("  - %s\n", emptyDirs[i])
+		fmt.Fprintf(promptOutput, "  - %s\n", emptyDirs[i])
 	}
 	if len(emptyDirs) > 10 {
-		fmt.Printf("  ... and %d more\n", len(emptyDirs)-10)
+		fmt.Fprintf(promptOutput, "  ... and %d more\n", len(emptyDirs)-10)
 	}
 
-	fmt.Print("\nDo you want to remove these empty directories? [y/o/N]: ")
+	fmt.Fprint(promptOutput, "\nDo you want to remove these empty directories? [y/o/N]: ")
 	reader := bufio.NewReader(os.Stdin)
 	response, err := reader.ReadString('\n')
 	if err != nil {

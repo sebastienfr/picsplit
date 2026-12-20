@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--mode validate` failed on any folder with `.DS_Store`, PNG or other unknown files**, and suggested a flag that does not exist. Unknown files are now warnings, with the right flag; symbolic links are skipped as in a run
 - **`picsplit` without a folder sorted the current directory at once**. A run now needs an explicit folder (`.` for the current one)
 - **The Quick Start copied photos with `cp -r`**, which resets the dates used for files without metadata: it now uses `cp -Rp`
+- **The questions (empty folder cleanup, `merge` conflicts) were hidden when the logs were redirected to a file**, and picsplit waited for an answer to a question it did not show. They now go to stderr
 - **`--log-format json` did not give valid JSON**: the banner now goes to stderr, and only for text logs at the info level or below. The final error also goes to stderr, so it shows when the logs are redirected. `--log-level warn` and `error` hide the progress bar
 - **Unknown or ineffective options were accepted silently**: an unknown `--log-level` or `--log-format`, `--gps-radius` or `--gps-geocoding` without `--gps`, and a `--delta` under one minute, whose sessions would share a folder, are now refused
 - **`picsplit --version` showed the current time as build date**, and release binaries an unknown git hash

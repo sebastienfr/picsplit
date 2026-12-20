@@ -60,7 +60,7 @@ Always use `make` targets — do not run go commands directly unless necessary.
 - **Language:** Code and comments in English
 - **Error handling:** Use `PicsplitError` for structured errors with Type, Op, Path, Suggestion. Use `fmt.Errorf("...: %w", err)` for wrapping
 - **Constants:** Define constants near their usage. No magic strings — use named constants
-- **Logging:** `slog` for structured messages. `fmt.Println` only for interactive prompts and visual separators
+- **Logging:** `slog` for structured messages, on stdout. Interactive prompts go to `promptOutput` (stderr), so that they show when the logs are redirected
 - **Tests:** Table-driven tests with `t.TempDir()` for isolation
 - **Naming:** Go idioms — PascalCase exported, camelCase unexported
 - **Commit messages:** Conventional commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`)
