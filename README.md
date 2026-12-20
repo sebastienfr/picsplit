@@ -659,16 +659,19 @@ picsplit merge --mode dryrun folder1 folder2 merged-folder
 # Interactive merge (prompts for conflicts)
 picsplit merge folder1 folder2 merged-folder
 
-# Force overwrite all conflicts
+# Never ask: keep both files on conflict (one copy when identical)
 picsplit merge --force folder1 folder2 merged
 ```
 
 **Conflict resolution options:**
-- `[r]` Rename: Generate unique filename
-- `[s]` Skip: Keep existing file
-- `[o]` Overwrite: Replace with new file
+- `[r]` Rename: Keep both, the source file gets a suffix (`IMG_1.JPG` → `IMG_1_1.JPG`)
+- `[s]` Skip: Leave the source file where it is
+- `[o]` Overwrite: Replace the target file, which is lost
 - `[a]` Apply to all: Use same action for remaining conflicts
 - `[q]` Quit: Abort merge
+
+The answer applies to the whole photo: its RAW, video and edited version (`IMG_E…`) are renamed, skipped or moved with it.
+A source folder is deleted only once it is empty.
 
 **Limitations:**
 - ❌ Cannot merge GPS location folders (e.g., `48.8566N-2.3522E/`)
@@ -966,7 +969,7 @@ rm -rf ./photos/duplicates/
 | `--detect-duplicates` | `--dd` | `false` | Detect duplicate files via SHA256 hash |
 | `--skip-duplicates` | `--sd` | `false` | Skip duplicate files automatically (requires `--detect-duplicates`) |
 | `--move-duplicates` | `--md` | `false` | Move duplicates to `duplicates/` folder (requires `--detect-duplicates`, mutually exclusive with `--skip-duplicates`) |
-| `--force` | `-f` | `false` | Skip all confirmation prompts (cleanup, merge, etc.) |
+| `--force` | `-f` | `false` | Skip confirmation prompts (cleanup). `merge` has its own `--force` |
 | `--log-level` | - | `info` | Log level: `debug`, `info`, `warn`, `error` |
 | `--log-format` | - | `text` | Log format: `text` or `json` |
 | `--nomvmov` | `-nmm` | `false` | Don't separate videos into `mov/` folder |
@@ -981,7 +984,7 @@ rm -rf ./photos/duplicates/
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--mode` | `run` | Execution mode: `validate`, `dryrun`, `run` |
-| `--force` | `false` | Auto-overwrite conflicts |
+| `--force` | `false` | Do not ask on conflict: keep both files, or one copy when identical |
 | `--log-level` | `info` | Log level: `debug`, `info`, `warn`, `error` |
 | `--log-format` | `text` | Log format: `text` or `json` |
 
@@ -1176,9 +1179,9 @@ There's no built-in undo. Best practice:
 <details>
 <summary><b>How does picsplit handle duplicate filenames?</b></summary>
 
-**During split:** Files with same name in different source folders are moved to time-appropriate folders (unlikely to conflict).
+**During split:** An existing file is never replaced. If the name is already taken at the destination, the new file gets a suffix (`IMG_1_1.JPG`), and so do its RAW and video so that they stay paired.
 
-**During merge:** Interactive conflict resolution lets you rename, skip, or overwrite. Use `--force` to auto-overwrite.
+**During merge:** Interactive conflict resolution lets you rename, skip, or overwrite. Use `--force` to keep both files without being asked (identical files are kept once).
 
 </details>
 

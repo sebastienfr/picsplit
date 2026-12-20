@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **`merge --force` no longer overwrites different files**: both are kept, the source one with a suffix. Identical files are still kept once
+- **`merge` rejects misplaced options** (before `merge` or after the folders) instead of ignoring them or taking them for a folder
+- **`merge` refuses a source that is a symlink**
+
+### Fixed
+- **Split and orphan refresh silently replaced a file of the same name** in `mov/`, `raw/`, `orphan/`, `duplicates/` and location folders. The new file now gets a suffix, shared with its RAW and video
+- **Merge deleted files it had not moved** (skipped files, mistyped answers, symlinks, files added meanwhile). Only empty source folders are removed
+- **Merge emptied the folder** when source and target were the same one under two spellings (case, accents, symlinks)
+- **Merge dry run** now reports conflicts between source folders
+
 ---
 
 ## [2.11.0] - 2026-03-07

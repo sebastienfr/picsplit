@@ -141,6 +141,27 @@ func parseExtensions(extString string) ([]string, error) {
 	return result, nil
 }
 
+// checkMergeFlagPlacement rejects options that urfave/cli would silently ignore or
+// take for a folder, such as a --mode dryrun placed before "merge" or after the folders
+func checkMergeFlagPlacement(c *cli.Context) error {
+	for _, arg := range c.Args().Slice() {
+		if strings.HasPrefix(arg, "-") {
+			return fmt.Errorf("option %q must come before the folders (for a folder with this name, use ./%s)", arg, arg)
+		}
+	}
+
+	lineage := c.Lineage()
+	if len(lineage) < 2 {
+		return nil
+	}
+	for _, flag := range c.Command.Flags {
+		if name := flag.Names()[0]; lineage[1].IsSet(name) {
+			return fmt.Errorf("option --%s must come after %q", name, cmdMerge)
+		}
+	}
+	return nil
+}
+
 // setupLogger initializes the slog logger with the specified level and format
 func setupLogger(logLevel, logFormat string) {
 	var level slog.Level
@@ -257,7 +278,7 @@ func main() {
 				ArgsUsage: "SOURCE1 [SOURCE2 ...] TARGET",
 				Description: `Merge multiple time-based folders into a single target folder.
    Files are moved (not copied) to save disk space.
-   Source folders are automatically deleted after successful merge.
+   Source folders are deleted once they are empty; skipped files stay in place.
    
    IMPORTANT: GPS location folders (e.g., "48.8566N-2.3522E") cannot be merged.
    Only time-based folders (e.g., "2025 - 0616 - 0945") are supported.
@@ -265,22 +286,25 @@ func main() {
    Execution modes (--mode):
    - validate: Fast check (validates folders, counts files, detects conflicts)
    - dryrun:   Simulation (shows what would be done without moving files)
-   - run:      Real execution (default - moves files and deletes sources)
+   - run:      Real execution (default - moves files and deletes emptied sources)
    
    Conflict handling:
    - By default, asks user how to resolve each conflict (rename/skip/overwrite)
-   - Use --force to automatically overwrite all conflicts without asking
+   - Use --force to never ask: different files are both kept (the new one gets a
+     suffix, like its RAW and video), identical files are kept once
    
    Examples:
       picsplit merge "2025 - 0616 - 0945" "2025 - 0616 - 1430" "2025 - 0616 - merged"
-      picsplit merge folder1 folder2 folder3 target --force
-      picsplit merge folder1 folder2 target --mode validate
-      picsplit merge folder1 folder2 target --mode dryrun`,
+      picsplit merge --force folder1 folder2 folder3 target
+      picsplit merge --mode validate folder1 folder2 target
+      picsplit merge --mode dryrun folder1 folder2 target
+
+   Options must come before the folders.`,
 				Flags: []cli.Flag{
 					&cli.BoolFlag{
 						Name:    flagForce,
 						Aliases: []string{"f"},
-						Usage:   "Overwrite files without asking on conflict",
+						Usage:   "Do not ask on conflict: keep both files, or one copy when identical",
 					},
 					&cli.StringFlag{
 						Name:    "mode",
@@ -324,6 +348,9 @@ func main() {
 					fmt.Println(string(header))
 
 					// Validate arguments
+					if err := checkMergeFlagPlacement(c); err != nil {
+						return err
+					}
 					if c.NArg() < 2 {
 						return fmt.Errorf("merge requires at least 2 arguments (SOURCE... TARGET)")
 					}

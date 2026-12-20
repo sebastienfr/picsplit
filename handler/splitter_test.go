@@ -241,137 +241,6 @@ func TestIsRaw(t *testing.T) {
 // Tests for Folder Management (85-90% coverage)
 // ========================================
 
-func TestFindOrCreateFolder(t *testing.T) {
-	t.Run("create new folder", func(t *testing.T) {
-		tmpDir := t.TempDir()
-
-		folderName, err := findOrCreateFolder(tmpDir, "raw", false)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-
-		if folderName != "raw" {
-			t.Errorf("got %q, want %q", folderName, "raw")
-		}
-
-		// Verify folder was created
-		fullPath := filepath.Join(tmpDir, "raw")
-		if _, err := os.Stat(fullPath); os.IsNotExist(err) {
-			t.Error("folder was not created")
-		}
-	})
-
-	t.Run("folder already exists", func(t *testing.T) {
-		tmpDir := t.TempDir()
-
-		// Create folder manually
-		rawPath := filepath.Join(tmpDir, "raw")
-		if err := os.Mkdir(rawPath, 0755); err != nil {
-			t.Fatal(err)
-		}
-
-		// Should return existing folder
-		folderName, err := findOrCreateFolder(tmpDir, "raw", false)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-
-		if folderName != "raw" {
-			t.Errorf("got %q, want %q", folderName, "raw")
-		}
-	})
-
-	t.Run("dry run mode", func(t *testing.T) {
-		tmpDir := t.TempDir()
-
-		// In dry run, folder should NOT be created
-		folderName, err := findOrCreateFolder(tmpDir, "mov", true)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-
-		if folderName != "mov" {
-			t.Errorf("got %q, want %q", folderName, "mov")
-		}
-
-		// Verify folder was NOT created
-		fullPath := filepath.Join(tmpDir, "mov")
-		if _, err := os.Stat(fullPath); !os.IsNotExist(err) {
-			t.Error("folder should not exist in dry run mode")
-		}
-	})
-}
-
-func TestMoveFile(t *testing.T) {
-	t.Run("move file successfully", func(t *testing.T) {
-		tmpDir := t.TempDir()
-
-		// Create source file
-		srcFile := "test.jpg"
-		srcPath := filepath.Join(tmpDir, srcFile)
-		if err := os.WriteFile(srcPath, []byte("test content"), 0644); err != nil {
-			t.Fatal(err)
-		}
-
-		// Create destination folder
-		destDir := "2024 - 0101 - 1000"
-		destPath := filepath.Join(tmpDir, destDir)
-		if err := os.Mkdir(destPath, 0755); err != nil {
-			t.Fatal(err)
-		}
-
-		// Move file
-		err := moveFile(tmpDir, srcFile, destDir, false)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-
-		// Verify source file no longer exists
-		if _, err := os.Stat(srcPath); !os.IsNotExist(err) {
-			t.Error("source file should not exist after move")
-		}
-
-		// Verify file exists at destination
-		movedPath := filepath.Join(tmpDir, destDir, srcFile)
-		if _, err := os.Stat(movedPath); os.IsNotExist(err) {
-			t.Error("file was not moved to destination")
-		}
-
-		// Verify content is intact
-		content, err := os.ReadFile(movedPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(content) != "test content" {
-			t.Errorf("file content mismatch: got %q, want %q", string(content), "test content")
-		}
-	})
-
-	t.Run("dry run mode", func(t *testing.T) {
-		tmpDir := t.TempDir()
-
-		// Create source file
-		srcFile := "test.mov"
-		srcPath := filepath.Join(tmpDir, srcFile)
-		if err := os.WriteFile(srcPath, []byte("test"), 0644); err != nil {
-			t.Fatal(err)
-		}
-
-		destDir := "2024 - 0101 - 1000"
-
-		// In dry run, file should NOT be moved
-		err := moveFile(tmpDir, srcFile, destDir, true)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-
-		// Source file should still exist
-		if _, err := os.Stat(srcPath); os.IsNotExist(err) {
-			t.Error("source file should still exist in dry run mode")
-		}
-	})
-}
-
 // ========================================
 // Tests for New Gap-Based Algorithm (v3.0.0)
 // ========================================
@@ -2903,13 +2772,13 @@ func TestProcessMediaFile_PhotoAtRoot(t *testing.T) {
 
 	ctx := newDefaultExecutionContext()
 
-	err = processMediaFile(cfg, ctx, fi, "", "")
+	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fi}}, "", NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
 	if err != nil {
-		t.Fatalf("processMediaFile() error: %v", err)
+		t.Fatalf("processFiles() error: %v", err)
 	}
 
 	if _, err := os.Stat(filepath.Join(tmpDir, "photo.jpg")); err != nil {
-		t.Error("Photo should be at root after processMediaFile")
+		t.Error("Photo should be at root after processFiles")
 	}
 }
 
@@ -2932,9 +2801,9 @@ func TestProcessMediaFile_MovieAtRoot(t *testing.T) {
 
 	ctx := newDefaultExecutionContext()
 
-	err = processMediaFile(cfg, ctx, fi, "", "")
+	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fi}}, "", NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
 	if err != nil {
-		t.Fatalf("processMediaFile() error: %v", err)
+		t.Fatalf("processFiles() error: %v", err)
 	}
 
 	movDir := filepath.Join(tmpDir, "mov")
@@ -2968,9 +2837,9 @@ func TestProcessMediaFile_RAWAtRoot(t *testing.T) {
 
 	ctx := newDefaultExecutionContext()
 
-	err = processMediaFile(cfg, ctx, fiRAW, "", "")
+	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fiRAW}}, "", NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
 	if err != nil {
-		t.Fatalf("processMediaFile() RAW error: %v", err)
+		t.Fatalf("processFiles() RAW error: %v", err)
 	}
 
 	rawDir := filepath.Join(tmpDir, "raw")
@@ -3007,9 +2876,9 @@ func TestProcessMediaFile_PhotoWithDestinationRoot(t *testing.T) {
 
 	ctx := newDefaultExecutionContext()
 
-	err = processMediaFile(cfg, ctx, fi, "", locationRoot)
+	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fi}}, locationRoot, NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
 	if err != nil {
-		t.Fatalf("processMediaFile() with destination root error: %v", err)
+		t.Fatalf("processFiles() with destination root error: %v", err)
 	}
 
 	expectedPath := filepath.Join(tmpDir, locationRoot, "photo.jpg")
@@ -3043,9 +2912,9 @@ func TestProcessMediaFile_MovieWithDestinationRoot(t *testing.T) {
 
 	ctx := newDefaultExecutionContext()
 
-	err = processMediaFile(cfg, ctx, fi, "", locationRoot)
+	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fi}}, locationRoot, NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
 	if err != nil {
-		t.Fatalf("processMediaFile() with destination root error: %v", err)
+		t.Fatalf("processFiles() with destination root error: %v", err)
 	}
 
 	expectedPath := filepath.Join(tmpDir, locationRoot, "mov", "video.mov")

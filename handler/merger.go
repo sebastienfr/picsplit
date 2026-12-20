@@ -3,6 +3,7 @@ package handler
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -12,16 +13,10 @@ import (
 
 const (
 	// Conflict resolution strategies
-	conflictRename    = "rename"    // Rename conflicting file
-	conflictSkip      = "skip"      // Skip conflicting file
+	conflictRename    = "rename"    // Keep both: add a suffix to the source file and its companions
+	conflictSkip      = "skip"      // Leave the source file and its companions in place
 	conflictOverwrite = "overwrite" // Overwrite target file
 	conflictQuit      = "quit"      // Abort merge operation
-	conflictApplyAll  = "all"       // Apply choice to all remaining conflicts
-
-	// minRemoveAllPathComponents is the minimum number of path components
-	// required for os.RemoveAll to proceed, preventing accidental deletion
-	// of root or shallow system directories.
-	minRemoveAllPathComponents = 3
 )
 
 // MergeConfig contains configuration for merge operation
@@ -30,13 +25,15 @@ const (
 type MergeConfig struct {
 	SourceFolders []string      // Source folders to merge (min 1)
 	TargetFolder  string        // Destination folder
-	Force         bool          // Force overwrite on conflicts
+	Force         bool          // Do not ask on conflicts: keep both files, or a single copy when identical
 	Mode          ExecutionMode // Execution mode: validate, dryrun, run (v2.8.0+)
 
 	// Custom extensions (v2.5.0+)
 	CustomPhotoExts []string // Additional photo extensions
 	CustomVideoExts []string // Additional video extensions
 	CustomRawExts   []string // Additional RAW extensions
+
+	input io.Reader // Source of the answers to conflict prompts (default: os.Stdin)
 }
 
 // FileConflict represents a file conflict between source and target
@@ -90,70 +87,96 @@ func isMediaFolderWithContext(folderPath string, ctx *executionContext) error {
 	return nil
 }
 
-// resolvePath resolves a path to its canonical absolute form.
-// It first resolves to an absolute path, then evaluates symlinks.
-// If symlink evaluation fails (e.g., path doesn't exist yet), it returns the absolute path.
-func resolvePath(path string) (string, error) {
-	absPath, err := filepath.Abs(path)
+// nearestExisting returns the closest existing ancestor of path (or path itself), with symlinks resolved
+func nearestExisting(path string) (string, error) {
+	current, err := filepath.Abs(path)
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve absolute path for %s: %w", path, err)
 	}
 
-	// Try to resolve symlinks for the full path
-	resolved, err := filepath.EvalSymlinks(absPath)
-	if err != nil {
-		// Path doesn't exist yet (e.g., target folder) — resolve parent directory instead
-		parentResolved, parentErr := filepath.EvalSymlinks(filepath.Dir(absPath))
-		if parentErr != nil {
-			return absPath, nil
+	for {
+		resolved, err := filepath.EvalSymlinks(current)
+		if err == nil {
+			return resolved, nil
 		}
-		return filepath.Join(parentResolved, filepath.Base(absPath)), nil
+		parent := filepath.Dir(current)
+		if !os.IsNotExist(err) || parent == current {
+			return "", fmt.Errorf("failed to resolve %s: %w", path, err)
+		}
+		current = parent
 	}
-
-	return resolved, nil
 }
 
-// isSubPath checks if child is equal to or a subdirectory of parent.
-// Both paths must be cleaned absolute paths.
-func isSubPath(parent, child string) bool {
-	if parent == child {
-		return true
+// isInside reports whether path is folder itself or lies below it. It compares
+// file identities, because one folder can be spelled in several ways (case,
+// Unicode normalization, symlinks).
+func isInside(folder, path string) (bool, error) {
+	folderInfo, err := os.Stat(folder)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("cannot access folder %s: %w", folder, err)
 	}
 
-	parentWithSep := parent + string(filepath.Separator)
-	return strings.HasPrefix(child, parentWithSep)
+	current, err := nearestExisting(path)
+	if err != nil {
+		return false, err
+	}
+
+	for {
+		info, err := os.Stat(current)
+		if err != nil {
+			return false, fmt.Errorf("cannot access folder %s: %w", current, err)
+		}
+		if os.SameFile(folderInfo, info) {
+			return true, nil
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return false, nil
+		}
+		current = parent
+	}
 }
 
-// isSafeToRemoveAll checks that a path is safe to pass to os.RemoveAll.
-// It rejects root, home directory, and paths with fewer than minRemoveAllPathComponents components.
-func isSafeToRemoveAll(path string) error {
-	resolved, err := resolvePath(path)
-	if err != nil {
-		return fmt.Errorf("cannot resolve path for safety check: %w", err)
-	}
+// checkOverlap rejects sources and target that are the same folder or contain each other
+func checkOverlap(sources []string, target string) error {
+	targetInfo, targetErr := os.Stat(target)
 
-	if resolved == "/" {
-		return fmt.Errorf("refusing to remove root directory")
-	}
+	for _, source := range sources {
+		sourceInfo, err := os.Stat(source)
+		if err != nil {
+			return fmt.Errorf("cannot access source folder %s: %w", source, err)
+		}
+		if targetErr == nil && os.SameFile(sourceInfo, targetInfo) {
+			return fmt.Errorf("source and target are the same path: %s", source)
+		}
 
-	homeDir, err := os.UserHomeDir()
-	if err == nil {
-		resolvedHome, homeErr := resolvePath(homeDir)
-		if homeErr == nil && resolved == resolvedHome {
-			return fmt.Errorf("refusing to remove home directory: %s", resolved)
+		if inside, err := isInside(source, target); err != nil {
+			return err
+		} else if inside {
+			return fmt.Errorf("target %s is inside source %s", target, source)
+		}
+
+		if inside, err := isInside(target, source); err != nil {
+			return err
+		} else if inside {
+			return fmt.Errorf("source %s is inside target %s", source, target)
 		}
 	}
 
-	components := strings.Split(resolved, string(filepath.Separator))
-	nonEmpty := 0
-	for _, c := range components {
-		if c != "" {
-			nonEmpty++
+	for i, outer := range sources {
+		for j, inner := range sources {
+			if i == j {
+				continue
+			}
+			if inside, err := isInside(outer, inner); err != nil {
+				return err
+			} else if inside {
+				return fmt.Errorf("source folders overlap: %s contains %s", outer, inner)
+			}
 		}
-	}
-
-	if nonEmpty < minRemoveAllPathComponents {
-		return fmt.Errorf("refusing to remove path with fewer than %d components: %s", minRemoveAllPathComponents, resolved)
 	}
 
 	return nil
@@ -164,46 +187,6 @@ func validateMergeFolders(sources []string, target string, ctx *executionContext
 	// Check minimum arguments
 	if len(sources) < 1 {
 		return fmt.Errorf("merge requires at least 1 source folder")
-	}
-
-	resolvedTarget, err := resolvePath(target)
-	if err != nil {
-		return fmt.Errorf("failed to resolve target path: %w", err)
-	}
-
-	resolvedSources := make([]string, len(sources))
-	for i, source := range sources {
-		resolved, err := resolvePath(source)
-		if err != nil {
-			return fmt.Errorf("failed to resolve source path %s: %w", source, err)
-		}
-		resolvedSources[i] = resolved
-	}
-
-	for i, rs := range resolvedSources {
-		if rs == resolvedTarget {
-			return fmt.Errorf("source and target are the same path: %s", sources[i])
-		}
-
-		if isSubPath(rs, resolvedTarget) {
-			return fmt.Errorf("target %s is inside source %s", target, sources[i])
-		}
-
-		if isSubPath(resolvedTarget, rs) {
-			return fmt.Errorf("source %s is inside target %s", sources[i], target)
-		}
-	}
-
-	for i := 0; i < len(resolvedSources); i++ {
-		for j := i + 1; j < len(resolvedSources); j++ {
-			if isSubPath(resolvedSources[i], resolvedSources[j]) {
-				return fmt.Errorf("source folders overlap: %s contains %s", sources[i], sources[j])
-			}
-
-			if isSubPath(resolvedSources[j], resolvedSources[i]) {
-				return fmt.Errorf("source folders overlap: %s contains %s", sources[j], sources[i])
-			}
-		}
 	}
 
 	// Check each source folder
@@ -222,7 +205,22 @@ func validateMergeFolders(sources []string, target string, ctx *executionContext
 			return fmt.Errorf("source is not a directory: %s", source)
 		}
 
-		// Validate that folder contains only media files and allowed subdirectories
+		// Merging a symlink would leave the files where they are and only remove the link
+		linkInfo, err := os.Lstat(filepath.Clean(source))
+		if err != nil {
+			return fmt.Errorf("cannot access source folder %s: %w", source, err)
+		}
+		if linkInfo.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("source is a symlink, use the real folder instead: %s", source)
+		}
+	}
+
+	if err := checkOverlap(sources, target); err != nil {
+		return err
+	}
+
+	// Validate that folders contain only media files and allowed subdirectories
+	for _, source := range sources {
 		if err := isMediaFolderWithContext(source, ctx); err != nil {
 			return fmt.Errorf("source folder is not a valid media folder: %w", err)
 		}
@@ -271,109 +269,168 @@ func collectFilesRecursive(rootDir string) ([]string, error) {
 	return files, nil
 }
 
-// generateUniqueName generates a unique filename to avoid conflicts
-// Example: photo.jpg -> photo_1.jpg -> photo_2.jpg
-func generateUniqueName(targetPath string) string {
-	dir := filepath.Dir(targetPath)
-	base := filepath.Base(targetPath)
-	ext := filepath.Ext(base)
-	nameWithoutExt := strings.TrimSuffix(base, ext)
+// findConflicts lists the files of a photo whose destination is already taken
+func findConflicts(planner *movePlanner, photo []fileMove) ([]FileConflict, error) {
+	var conflicts []FileConflict
 
-	counter := 1
-	for {
-		newName := fmt.Sprintf("%s_%d%s", nameWithoutExt, counter, ext)
-		newPath := filepath.Join(dir, newName)
-
-		// Check if this name is available
-		if _, err := os.Stat(newPath); os.IsNotExist(err) {
-			return newPath
+	for _, move := range photo {
+		holder, err := planner.occupant(move.src, move.dst())
+		if err != nil {
+			return nil, err
+		}
+		if holder == "" {
+			continue
 		}
 
-		counter++
-	}
-}
-
-// detectConflict checks if a file already exists at target path
-func detectConflict(targetPath string) (*FileConflict, error) {
-	targetInfo, err := os.Stat(targetPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil // No conflict
+		sourceInfo, err := os.Stat(move.src)
+		if err != nil {
+			return nil, fmt.Errorf("failed to stat source file %s: %w", move.src, err)
 		}
-		return nil, fmt.Errorf("cannot check target file %s: %w", targetPath, err)
+		targetInfo, err := os.Lstat(holder)
+		if err != nil {
+			return nil, fmt.Errorf("cannot check target file %s: %w", holder, err)
+		}
+		conflicts = append(conflicts, FileConflict{
+			SourcePath: move.src,
+			SourceInfo: sourceInfo,
+			TargetPath: holder,
+			TargetInfo: targetInfo,
+		})
 	}
 
-	return &FileConflict{
-		TargetPath: targetPath,
-		TargetInfo: targetInfo,
-	}, nil
+	return conflicts, nil
 }
 
-// askUserConflictResolution asks user how to resolve a file conflict
+// sameContent reports whether every conflict is between two identical files
+func sameContent(conflicts []FileConflict) bool {
+	for _, c := range conflicts {
+		if !c.SourceInfo.Mode().IsRegular() || !c.TargetInfo.Mode().IsRegular() || c.SourceInfo.Size() != c.TargetInfo.Size() {
+			return false
+		}
+		sourceHash, err := sha256File(c.SourcePath)
+		if err != nil {
+			return false
+		}
+		targetHash, err := sha256File(c.TargetPath)
+		if err != nil || sourceHash != targetHash {
+			return false
+		}
+	}
+	return true
+}
+
+// askUserConflictResolution asks how to resolve the conflicts of one photo (the photo and its companions)
 // Returns: (resolution, applyToAll, error)
-func askUserConflictResolution(conflict *FileConflict) (string, bool, error) {
-	reader := bufio.NewReader(os.Stdin)
-
+func askUserConflictResolution(reader *bufio.Reader, conflicts []FileConflict) (string, bool, error) {
 	fmt.Println()
-	fmt.Printf("⚠️  Conflict detected: %s\n", filepath.Base(conflict.TargetPath))
-	fmt.Printf("   Source: %s (%d bytes)\n", conflict.SourcePath, conflict.SourceInfo.Size())
-	fmt.Printf("   Target: %s (%d bytes)\n", conflict.TargetPath, conflict.TargetInfo.Size())
+	for _, conflict := range conflicts {
+		fmt.Printf("⚠️  Conflict detected: %s\n", filepath.Base(conflict.SourcePath))
+		fmt.Printf("   Source: %s (%d bytes)\n", conflict.SourcePath, conflict.SourceInfo.Size())
+		fmt.Printf("   Target: %s (%d bytes)\n", conflict.TargetPath, conflict.TargetInfo.Size())
+	}
 	fmt.Println()
-	fmt.Println("Choose action:")
-	fmt.Println("  [r] Rename source file (avoid conflict)")
-	fmt.Println("  [s] Skip this file (keep target version)")
-	fmt.Println("  [o] Overwrite (replace target with source)")
+	fmt.Println("Choose action (it also applies to the RAW, video or edited version of the same photo):")
+	fmt.Println("  [r] Rename source file (keep both)")
+	fmt.Println("  [s] Skip this file (leave it in the source folder)")
+	fmt.Println("  [o] Overwrite (the target version is lost)")
 	fmt.Println("  [a] Apply to all remaining conflicts")
 	fmt.Println("  [q] Quit merge operation")
-	fmt.Print("Choice: ")
 
+	for {
+		choice, err := readAnswer(reader, "Choice: ")
+		if err != nil {
+			return "", false, err
+		}
+
+		switch choice {
+		case "q":
+			return conflictQuit, false, nil
+		case "a":
+			action, err := readAnswer(reader, "Apply which action to all? [r/s/o]: ")
+			if err != nil {
+				return "", false, err
+			}
+			if resolution, ok := resolutionFor(action); ok {
+				return resolution, true, nil
+			}
+		default:
+			if resolution, ok := resolutionFor(choice); ok {
+				return resolution, false, nil
+			}
+		}
+		fmt.Println("Invalid choice, please try again.")
+	}
+}
+
+func readAnswer(reader *bufio.Reader, prompt string) (string, error) {
+	fmt.Print(prompt)
 	input, err := reader.ReadString('\n')
 	if err != nil {
-		return "", false, fmt.Errorf("failed to read user input: %w", err)
+		return "", fmt.Errorf("failed to read user input: %w", err)
 	}
+	return strings.ToLower(strings.TrimSpace(input)), nil
+}
 
-	choice := strings.TrimSpace(strings.ToLower(input))
-
+func resolutionFor(choice string) (string, bool) {
 	switch choice {
 	case "r":
-		return conflictRename, false, nil
+		return conflictRename, true
 	case "s":
-		return conflictSkip, false, nil
+		return conflictSkip, true
 	case "o":
-		return conflictOverwrite, false, nil
-	case "a":
-		// Ask what action to apply to all
-		fmt.Print("Apply which action to all? [r/s/o]: ")
-		actionInput, err := reader.ReadString('\n')
-		if err != nil {
-			return "", false, fmt.Errorf("failed to read action input: %w", err)
-		}
-		action := strings.TrimSpace(strings.ToLower(actionInput))
-
-		switch action {
-		case "r":
-			return conflictRename, true, nil
-		case "s":
-			return conflictSkip, true, nil
-		case "o":
-			return conflictOverwrite, true, nil
-		default:
-			fmt.Println("Invalid action. Using 'skip' for all.")
-			return conflictSkip, true, nil
-		}
-	case "q":
-		return conflictQuit, false, nil
+		return conflictOverwrite, true
 	default:
-		fmt.Println("Invalid choice. Skipping this file.")
-		return conflictSkip, false, nil
+		return "", false
 	}
+}
+
+// removeEmptyFolders removes root and its subfolders, deepest first, but only those that are really empty.
+// Returns the number of files and symlinks left behind.
+func removeEmptyFolders(root string) (int, error) {
+	var folders []string
+	remaining := 0
+
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			folders = append(folders, path)
+		} else {
+			remaining++
+		}
+		return nil
+	})
+	if err != nil {
+		return remaining, fmt.Errorf("failed to scan %s: %w", root, err)
+	}
+
+	for i := len(folders) - 1; i >= 0; i-- {
+		// os.Remove refuses a folder that is not empty, which is the safety net here
+		if err := os.Remove(folders[i]); err != nil && remaining == 0 {
+			return remaining, fmt.Errorf("failed to remove folder %s: %w", folders[i], err)
+		}
+	}
+
+	return remaining, nil
+}
+
+// replaceFile moves a file over the one already at its destination
+func replaceFile(move fileMove) error {
+	if err := os.MkdirAll(move.dir, permDirectory); err != nil {
+		return fmt.Errorf("failed to create folder %s: %w", move.dir, err)
+	}
+	if err := os.Rename(move.src, move.dst()); err != nil {
+		return fmt.Errorf("failed to move %s to %s: %w", move.src, move.dst(), err)
+	}
+	return nil
 }
 
 // Merge merges multiple source folders into a target folder.
 // It supports three execution modes:
 //   - ModeValidate: Fast validation (checks folders, counts files, detects conflicts)
 //   - ModeDryRun: Full simulation (shows what would be done without moving files)
-//   - ModeRun: Real execution (default - actually moves files and deletes source folders)
+//   - ModeRun: Real execution (default - actually moves files and deletes the emptied source folders)
 //
 //nolint:gocyclo // Complex conflict handling logic, acceptable for this use case
 func Merge(cfg *MergeConfig) error {
@@ -431,7 +488,7 @@ func (r *MergeValidationReport) Print() {
 	if r.Conflicts > 0 {
 		slog.Info("")
 		slog.Warn("potential conflicts detected", "count", r.Conflicts)
-		slog.Warn("→ Use --force to auto-overwrite, or resolve manually during merge")
+		slog.Warn("→ Use --force to keep both files without asking, or resolve manually during merge")
 	}
 
 	// Errors
@@ -575,6 +632,12 @@ func mergeInternal(cfg *MergeConfig) error {
 	}
 
 	stats := &mergeStats{}
+	planner := newMovePlanner()
+	input := cfg.input
+	if input == nil {
+		input = os.Stdin
+	}
+	reader := bufio.NewReader(input)
 
 	// Global conflict resolution mode (when "apply to all" is chosen)
 	var globalResolution string
@@ -584,7 +647,7 @@ func mergeInternal(cfg *MergeConfig) error {
 		"sources", cfg.SourceFolders,
 		"target", cfg.TargetFolder)
 	if cfg.Force {
-		slog.Info("merge mode: FORCE", "auto_overwrite", true)
+		slog.Info("merge mode: FORCE", "keep_both", true)
 	}
 	if cfg.Mode == ModeDryRun {
 		slog.Info("merge mode: DRY RUN", "simulation", true)
@@ -611,119 +674,104 @@ func mergeInternal(cfg *MergeConfig) error {
 
 		slog.Debug("files found in source", "count", len(files), "folder", sourceFolder)
 
-		// Process each file
+		moves := make([]fileMove, 0, len(files))
 		for _, file := range files {
-			stats.filesProcessed++
-
-			// Calculate relative path
 			relPath, err := filepath.Rel(sourceFolder, file)
 			if err != nil {
 				return fmt.Errorf("failed to calculate relative path: %w", err)
 			}
+			moves = append(moves, fileMove{
+				src:  file,
+				dir:  filepath.Join(cfg.TargetFolder, filepath.Dir(relPath)),
+				name: filepath.Base(relPath),
+			})
+		}
 
-			// Calculate target path
-			targetPath := filepath.Join(cfg.TargetFolder, relPath)
+		// Process photo by photo, so that a photo and its companions share the same fate
+		for _, indexes := range groupByPhoto(moves) {
+			photo := make([]fileMove, 0, len(indexes))
+			for _, i := range indexes {
+				photo = append(photo, moves[i])
+			}
+			stats.filesProcessed += len(photo)
 
-			// Check for conflict
-			conflict, err := detectConflict(targetPath)
+			conflicts, err := findConflicts(planner, photo)
 			if err != nil {
 				return err
 			}
 
-			var finalTargetPath string
-			if conflict != nil {
-				stats.conflicts++
-
-				// Fill in source info
-				sourceInfo, err := os.Stat(file)
-				if err != nil {
-					return fmt.Errorf("failed to stat source file %s: %w", file, err)
-				}
-				conflict.SourcePath = file
-				conflict.SourceInfo = sourceInfo
+			overwrite := false
+			if len(conflicts) > 0 {
+				stats.conflicts += len(conflicts)
 
 				// Determine resolution strategy
 				var resolution string
-				if cfg.Force {
+				switch {
+				case cfg.Force && sameContent(conflicts):
 					resolution = conflictOverwrite
-				} else if applyToAll {
+				case cfg.Force:
+					resolution = conflictRename
+				case applyToAll:
 					resolution = globalResolution
-				} else {
-					if cfg.Mode == ModeDryRun {
-						// In dry-run, simulate asking user
-						slog.Warn("[DRY RUN] conflict detected (would ask user)", "file", filepath.Base(targetPath))
-						resolution = conflictSkip // Default for dry-run
-					} else {
-						// Ask user
-						var applyAll bool
-						resolution, applyAll, err = askUserConflictResolution(conflict)
-						if err != nil {
-							return err
-						}
-
-						if applyAll {
-							applyToAll = true
-							globalResolution = resolution
-							slog.Info("applying resolution to all remaining conflicts", "resolution", resolution)
-						}
+				case cfg.Mode == ModeDryRun:
+					slog.Warn("[DRY RUN] conflict detected (would ask user)", "file", filepath.Base(conflicts[0].SourcePath))
+					resolution = conflictSkip
+				default:
+					resolution, applyToAll, err = askUserConflictResolution(reader, conflicts)
+					if err != nil {
+						return err
+					}
+					if applyToAll {
+						globalResolution = resolution
+						slog.Info("applying resolution to all remaining conflicts", "resolution", resolution)
 					}
 				}
 
-				// Handle quit
-				if resolution == conflictQuit {
-					return fmt.Errorf("merge canceled by user")
-				}
-
-				// Apply resolution
 				switch resolution {
-				case conflictRename:
-					finalTargetPath = generateUniqueName(targetPath)
-					stats.filesRenamed++
-					slog.Info("renaming to avoid conflict", "file", filepath.Base(finalTargetPath))
+				case conflictQuit:
+					return fmt.Errorf("merge canceled by user")
 				case conflictSkip:
-					stats.filesSkipped++
-					slog.Info("skipping file (keeping target)", "file", filepath.Base(file))
-					continue // Skip this file
+					stats.filesSkipped += len(photo)
+					slog.Info("skipping file (left in source folder)", "file", conflicts[0].SourcePath, "files", len(photo))
+					continue
+				case conflictRename:
+					photo = planner.plan(photo)
+					stats.filesRenamed += len(photo)
 				case conflictOverwrite:
-					finalTargetPath = targetPath
-					stats.filesOverwritten++
-					slog.Info("overwriting target", "file", filepath.Base(targetPath))
-				}
-			} else {
-				finalTargetPath = targetPath
-			}
-
-			// Create parent directory
-			targetDir := filepath.Dir(finalTargetPath)
-			if cfg.Mode != ModeDryRun {
-				if err := os.MkdirAll(targetDir, permDirectory); err != nil {
-					return fmt.Errorf("failed to create directory %s: %w", targetDir, err)
+					overwrite = true
+					stats.filesOverwritten += len(conflicts)
 				}
 			}
 
-			// Move the file
-			if cfg.Mode == ModeDryRun {
-				slog.Info("[DRY RUN] would move file", "source", file, "dest", finalTargetPath)
-			} else {
-				if err := os.Rename(file, finalTargetPath); err != nil {
-					return fmt.Errorf("failed to move %s to %s: %w", file, finalTargetPath, err)
+			for _, move := range photo {
+				planner.claim(move)
+				if overwrite && cfg.Mode != ModeDryRun {
+					slog.Info("overwriting target", "file", move.dst())
+					err = replaceFile(move)
+				} else {
+					err = move.execute(cfg.Mode == ModeDryRun)
 				}
-				stats.filesMoved++
-				slog.Debug("moved file", "source", file, "dest", finalTargetPath)
+				if err != nil {
+					return err
+				}
+				if cfg.Mode != ModeDryRun {
+					stats.filesMoved++
+				}
 			}
 		}
 
 		// Cleanup source folder after processing all files
 		if cfg.Mode == ModeDryRun {
-			slog.Info("[DRY RUN] would delete source folder", "folder", sourceFolder)
+			slog.Info("[DRY RUN] would delete source folder if nothing is left in it", "folder", sourceFolder)
 		} else {
-			// Remove the folder (including empty subdirectories like mov/, raw/)
-			if err := isSafeToRemoveAll(sourceFolder); err != nil {
-				return fmt.Errorf("safety check failed before removing source folder: %w", err)
-			}
-			if err := os.RemoveAll(sourceFolder); err != nil {
+			// Files that were skipped, or that appeared meanwhile, must survive
+			remaining, err := removeEmptyFolders(sourceFolder)
+			switch {
+			case err != nil:
 				slog.Warn("failed to remove source folder", "folder", sourceFolder, "error", err)
-			} else {
+			case remaining > 0:
+				slog.Warn("source folder kept, it still contains files", "folder", sourceFolder, "files", remaining)
+			default:
 				stats.foldersDeleted++
 				slog.Info("deleted source folder", "folder", sourceFolder)
 			}

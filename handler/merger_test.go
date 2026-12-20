@@ -210,36 +210,6 @@ func TestIsMediaFolder(t *testing.T) {
 	}
 }
 
-func TestGenerateUniqueName(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	// Create a test file
-	existingFile := filepath.Join(tmpDir, "photo.jpg")
-	if err := os.WriteFile(existingFile, []byte("test"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	// Generate unique name
-	uniqueName := generateUniqueName(existingFile)
-
-	// Should be photo_1.jpg
-	expected := filepath.Join(tmpDir, "photo_1.jpg")
-	if uniqueName != expected {
-		t.Errorf("generateUniqueName() = %q, want %q", uniqueName, expected)
-	}
-
-	// Create photo_1.jpg and try again
-	if err := os.WriteFile(expected, []byte("test"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	uniqueName2 := generateUniqueName(existingFile)
-	expected2 := filepath.Join(tmpDir, "photo_2.jpg")
-	if uniqueName2 != expected2 {
-		t.Errorf("generateUniqueName() = %q, want %q", uniqueName2, expected2)
-	}
-}
-
 func TestCollectFilesRecursive_SkipsSymlinks(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlinks not reliable on Windows")
@@ -421,48 +391,6 @@ func TestValidateMergeFolders_OverlapDetection(t *testing.T) {
 				if err != nil {
 					t.Errorf("validateMergeFolders() unexpected error: %v", err)
 				}
-			}
-		})
-	}
-}
-
-func TestIsSafeToRemoveAll(t *testing.T) {
-	type tc struct {
-		name      string
-		path      string
-		wantError bool
-	}
-
-	tests := []tc{
-		{"Root directory", "/", true},
-	}
-
-	// Path component counting depends on OS: on Windows, "/usr" resolves
-	// to a deep absolute path (e.g. C:\Users\runner\usr), so use native paths.
-	if runtime.GOOS == "windows" {
-		// On Windows, drive letter counts as a component:
-		// C:\X → ["C:", "X"] = 2 components (below threshold of 3)
-		// C:\X\Y → ["C:", "X", "Y"] = 3 components (meets threshold)
-		tests = append(tests,
-			tc{"Shallow path", `C:\Windows`, true},
-			tc{"Deep enough path", `C:\Users\test\photos`, false},
-		)
-	} else {
-		tests = append(tests,
-			tc{"Shallow path", "/usr", true},
-			tc{"Two components", "/usr/local", true},
-			tc{"Deep enough path", "/usr/local/bin", false},
-		)
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := isSafeToRemoveAll(tt.path)
-			if tt.wantError && err == nil {
-				t.Errorf("isSafeToRemoveAll(%q) expected error, got nil", tt.path)
-			}
-			if !tt.wantError && err != nil {
-				t.Errorf("isSafeToRemoveAll(%q) unexpected error: %v", tt.path, err)
 			}
 		})
 	}
@@ -956,7 +884,7 @@ func TestMerge_ConflictWithForceFlag(t *testing.T) {
 	cfg := &MergeConfig{
 		SourceFolders: []string{source},
 		TargetFolder:  target,
-		Force:         true, // Force overwrite
+		Force:         true,
 		Mode:          ModeRun,
 	}
 
@@ -965,15 +893,9 @@ func TestMerge_ConflictWithForceFlag(t *testing.T) {
 		t.Fatalf("Merge() error = %v", err)
 	}
 
-	// Target file should be overwritten with source content
-	content, err := os.ReadFile(filepath.Join(target, "conflict.jpg"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if string(content) != "source content" {
-		t.Errorf("file should be overwritten, got content: %q", string(content))
-	}
+	// Both versions are kept
+	assertContent(t, filepath.Join(target, "conflict.jpg"), "target content")
+	assertContent(t, filepath.Join(target, "conflict_1.jpg"), "source content")
 }
 
 // ========================================
@@ -1112,7 +1034,7 @@ func TestMerge_MultipleConflictsWithForce(t *testing.T) {
 	cfg := &MergeConfig{
 		SourceFolders: []string{source},
 		TargetFolder:  target,
-		Force:         true, // Force overwrite all
+		Force:         true,
 		Mode:          ModeRun,
 	}
 
@@ -1121,16 +1043,10 @@ func TestMerge_MultipleConflictsWithForce(t *testing.T) {
 		t.Fatalf("Merge() error = %v", err)
 	}
 
-	// All target files should be overwritten with source content
+	// Both versions of every file are kept
 	for i := 1; i <= 3; i++ {
-		content, err := os.ReadFile(filepath.Join(target, fmt.Sprintf("photo%d.jpg", i)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		expected := fmt.Sprintf("source%d", i)
-		if string(content) != expected {
-			t.Errorf("photo%d.jpg should be overwritten, got content: %q, want: %q", i, string(content), expected)
-		}
+		assertContent(t, filepath.Join(target, fmt.Sprintf("photo%d.jpg", i)), fmt.Sprintf("target%d", i))
+		assertContent(t, filepath.Join(target, fmt.Sprintf("photo%d_1.jpg", i)), fmt.Sprintf("source%d", i))
 	}
 }
 

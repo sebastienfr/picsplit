@@ -168,6 +168,7 @@ func processOrganizedFolder(cfg *Config, ctx *executionContext, stats *Processin
 		return fmt.Errorf("failed to read raw folder: %w", err)
 	}
 
+	planner := newMovePlanner()
 	for _, rawEntry := range rawEntries {
 		if rawEntry.IsDir() {
 			continue
@@ -187,31 +188,16 @@ func processOrganizedFolder(cfg *Config, ctx *executionContext, stats *Processin
 			// Orphan RAW - move to orphan/ folder
 			stats.OrphanRaw++
 
-			orphanPath := filepath.Join(folderPath, orphanFolderName)
-			if cfg.Mode != ModeDryRun {
-				if err := os.MkdirAll(orphanPath, permDirectory); err != nil {
-					slog.Error("failed to create orphan folder", "folder", folderName, "error", err)
-					stats.ProcessedFiles-- // Decrement if we couldn't process
-					continue
-				}
-			}
-
-			destPath := filepath.Join(orphanPath, rawFileName)
-
-			if cfg.Mode == ModeDryRun {
-				slog.Info("[DRY RUN] would move orphan RAW", "source", rawFilePath, "dest", destPath)
-			} else {
-				slog.Info("moving orphan RAW", "source", rawFilePath, "dest", destPath)
-				if err := os.Rename(rawFilePath, destPath); err != nil {
-					stats.AddError(&PicsplitError{
-						Type: ErrTypeIO,
-						Op:   "move_orphan",
-						Path: rawFilePath,
-						Err:  err,
-					})
-					slog.Error("failed to move orphan RAW", "file", rawFileName, "error", err)
-					stats.ProcessedFiles-- // Decrement on error
-				}
+			toOrphan := []fileMove{{src: rawFilePath, dir: filepath.Join(folderPath, orphanFolderName), name: rawFileName}}
+			if err := planner.plan(toOrphan)[0].execute(cfg.Mode == ModeDryRun); err != nil {
+				stats.AddError(&PicsplitError{
+					Type: ErrTypeIO,
+					Op:   "move_orphan",
+					Path: rawFilePath,
+					Err:  err,
+				})
+				slog.Error("failed to move orphan RAW", "file", rawFileName, "error", err)
+				stats.ProcessedFiles-- // Decrement on error
 			}
 		} else {
 			// Paired RAW - keep in raw/

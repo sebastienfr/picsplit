@@ -10,7 +10,7 @@ import (
 
 // handleDuplicate checks if a file is a duplicate and handles it according to config.
 // Returns true if the file should be skipped (was a duplicate that was handled).
-func handleDuplicate(cfg *Config, detector *DuplicateDetector, stats *ProcessingStats, filePath string, fileName string, fileSize int64) (skip bool, err error) {
+func handleDuplicate(cfg *Config, detector *DuplicateDetector, stats *ProcessingStats, planner *movePlanner, filePath string, fileName string, fileSize int64) (skip bool, err error) {
 	if !cfg.DetectDuplicates {
 		return false, nil
 	}
@@ -34,19 +34,8 @@ func handleDuplicate(cfg *Config, detector *DuplicateDetector, stats *Processing
 	}
 
 	if cfg.MoveDuplicates {
-		duplicatesDir := filepath.Join(cfg.BasePath, duplicatesFolderName)
-		if cfg.Mode != ModeDryRun {
-			if mkErr := os.MkdirAll(duplicatesDir, permDirectory); mkErr != nil {
-				slog.Error("failed to create duplicates folder", "error", mkErr)
-				if cfg.ContinueOnError {
-					stats.AddError(fmt.Errorf("failed to create duplicates folder: %w", mkErr))
-					return true, nil
-				}
-				return false, mkErr
-			}
-		}
-
-		if mvErr := moveFile(cfg.BasePath, fileName, duplicatesFolderName, cfg.Mode == ModeDryRun); mvErr != nil {
+		toDuplicates := []fileMove{{src: filePath, dir: filepath.Join(cfg.BasePath, duplicatesFolderName), name: fileName}}
+		if mvErr := planner.plan(toDuplicates)[0].execute(cfg.Mode == ModeDryRun); mvErr != nil {
 			slog.Error("failed to move duplicate", "file", fileName, "error", mvErr)
 			if cfg.ContinueOnError {
 				stats.AddError(fmt.Errorf("failed to move duplicate %s: %w", fileName, mvErr))
@@ -68,7 +57,7 @@ func handleDuplicate(cfg *Config, detector *DuplicateDetector, stats *Processing
 }
 
 // processGroup processes all files in a group
-func processGroup(cfg *Config, ctx *executionContext, group fileGroup, stats *ProcessingStats, detector *DuplicateDetector) error {
+func processGroup(cfg *Config, ctx *executionContext, group fileGroup, stats *ProcessingStats, detector *DuplicateDetector, planner *movePlanner) error {
 	// Create main folder (unless dry-run)
 	if cfg.Mode != ModeDryRun {
 		groupDir := filepath.Join(cfg.BasePath, group.folderName)
@@ -77,12 +66,23 @@ func processGroup(cfg *Config, ctx *executionContext, group fileGroup, stats *Pr
 		}
 	}
 
-	// Process each file
-	for _, file := range group.files {
+	return processFiles(cfg, ctx, group.files, group.folderName, stats, detector, planner)
+}
+
+// processFiles moves files into folder, relative to the base path ("" for the base path itself)
+func processFiles(cfg *Config, ctx *executionContext, files []FileMetadata, folder string, stats *ProcessingStats, detector *DuplicateDetector, planner *movePlanner) error {
+	// Choose every destination before moving anything: pairing a RAW needs its companions still in place
+	destinations := make([]string, len(files))
+	for i, file := range files {
+		destinations[i] = destinationFolder(cfg, ctx, file.FileInfo.Name(), folder)
+	}
+
+	moves := make([]fileMove, 0, len(files))
+	for i, file := range files {
 		fileName := file.FileInfo.Name()
 		filePath := filepath.Join(cfg.BasePath, fileName)
 
-		skip, err := handleDuplicate(cfg, detector, stats, filePath, fileName, file.FileInfo.Size())
+		skip, err := handleDuplicate(cfg, detector, stats, planner, filePath, fileName, file.FileInfo.Size())
 		if err != nil {
 			return err
 		}
@@ -90,64 +90,43 @@ func processGroup(cfg *Config, ctx *executionContext, group fileGroup, stats *Pr
 			continue
 		}
 
-		// Process file normally
 		if ctx.isPhoto(fileName) || ctx.isMovie(fileName) {
-			if err := processMediaFile(cfg, ctx, file.FileInfo, group.folderName, ""); err != nil {
-				if cfg.ContinueOnError {
-					stats.AddError(err)
-					slog.Error("failed to process file, continuing", "file", fileName, "error", err)
-					continue
-				}
-				return err
-			}
-			stats.ProcessedFiles++
+			moves = append(moves, fileMove{src: filePath, dir: destinations[i], name: fileName})
 		}
+	}
+
+	for _, move := range planner.plan(moves) {
+		if err := move.execute(cfg.Mode == ModeDryRun); err != nil {
+			if cfg.ContinueOnError {
+				stats.AddError(err)
+				slog.Error("failed to process file, continuing", "file", move.src, "error", err)
+				continue
+			}
+			return err
+		}
+		stats.ProcessedFiles++
 	}
 
 	return nil
 }
 
-func processMediaFile(cfg *Config, ctx *executionContext, fi os.FileInfo, datedFolder string, destinationRoot string) error {
-	slog.Debug("processing media file", "file", fi.Name(), "dated_folder", datedFolder, "dest_root", destinationRoot)
+// destinationFolder returns the folder a file goes to, including its mov/, raw/ or orphan/ subfolder
+func destinationFolder(cfg *Config, ctx *executionContext, fileName, folder string) string {
+	baseDir := filepath.Join(cfg.BasePath, folder)
 
-	if datedFolder == "" && destinationRoot != "" && cfg.Mode != ModeDryRun {
-		destRootPath := filepath.Join(cfg.BasePath, destinationRoot)
-		if err := os.MkdirAll(destRootPath, permDirectory); err != nil {
-			return fmt.Errorf("failed to create location folder %s: %w", destRootPath, err)
+	subfolderName, moveToSubfolder := mediaSubfolder(cfg, ctx, fileName)
+	if !moveToSubfolder {
+		return baseDir
+	}
+
+	if subfolderName == rawFolderName && cfg.SeparateOrphanRaw {
+		if !isRawPaired(ctx, filepath.Join(cfg.BasePath, fileName), cfg.BasePath, baseDir) {
+			subfolderName = orphanFolderName
+			slog.Debug("orphan RAW file (no JPEG/HEIC)", "file", fileName, "dest", orphanFolderName)
 		}
 	}
 
-	destPrefix := datedFolder
-	if datedFolder == "" {
-		destPrefix = destinationRoot
-	}
-
-	destDir := destPrefix
-
-	subfolderName, moveToSubfolder := mediaSubfolder(cfg, ctx, fi.Name())
-	if moveToSubfolder {
-		baseDir := filepath.Join(cfg.BasePath, destPrefix)
-
-		if subfolderName == rawFolderName && cfg.SeparateOrphanRaw {
-			rawFilePath := filepath.Join(cfg.BasePath, fi.Name())
-			if !isRawPaired(ctx, rawFilePath, cfg.BasePath, baseDir) {
-				subfolderName = orphanFolderName
-				slog.Debug("orphan RAW file (no JPEG/HEIC)", "file", fi.Name(), "dest", orphanFolderName)
-			}
-		}
-
-		subDir, err := findOrCreateFolder(baseDir, subfolderName, cfg.Mode == ModeDryRun)
-		if err != nil {
-			return err
-		}
-		if destPrefix != "" {
-			destDir = filepath.Join(destPrefix, subDir)
-		} else {
-			destDir = subDir
-		}
-	}
-
-	return moveFile(cfg.BasePath, fi.Name(), destDir, cfg.Mode == ModeDryRun)
+	return filepath.Join(baseDir, subfolderName)
 }
 
 func mediaSubfolder(cfg *Config, ctx *executionContext, fileName string) (string, bool) {
@@ -158,37 +137,6 @@ func mediaSubfolder(cfg *Config, ctx *executionContext, fileName string) (string
 		return movFolderName, true
 	}
 	return "", false
-}
-
-func findOrCreateFolder(basedir, name string, dryRun bool) (string, error) {
-	if dryRun {
-		return name, nil
-	}
-
-	dirCreate := filepath.Join(basedir, name)
-	if err := os.MkdirAll(dirCreate, permDirectory); err != nil {
-		return "", fmt.Errorf("failed to create folder %s: %w", dirCreate, err)
-	}
-
-	return name, nil
-}
-
-func moveFile(basedir, src, dest string, dryRun bool) error {
-	srcPath := filepath.Join(basedir, src)
-	dstPath := filepath.Join(basedir, dest, src)
-
-	if dryRun {
-		slog.Info("[DRY RUN] would move file", "source", srcPath, "dest", dstPath)
-		return nil
-	}
-
-	slog.Info("moving file", "source", srcPath, "dest", dstPath)
-
-	if err := os.Rename(srcPath, dstPath); err != nil {
-		return fmt.Errorf("failed to move %s to %s: %w", srcPath, dstPath, err)
-	}
-
-	return nil
 }
 
 // isRawPaired checks if a RAW file has an associated JPEG or HEIC

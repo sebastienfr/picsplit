@@ -137,6 +137,8 @@ func splitInternal(cfg *Config) error {
 		}
 	}
 
+	planner := newMovePlanner()
+
 	var groups []fileGroup
 
 	// 2. GPS clustering mode or classic time-based mode
@@ -302,7 +304,7 @@ func splitInternal(cfg *Config) error {
 				"files", len(group.files))
 		}
 
-		if err := processGroup(cfg, ctx, group, stats, detector); err != nil {
+		if err := processGroup(cfg, ctx, group, stats, detector, planner); err != nil {
 			// Track error at group level
 			stats.AddError(&PicsplitError{
 				Type:    ErrTypeIO,
@@ -349,31 +351,8 @@ func splitInternal(cfg *Config) error {
 					"files", len(group.files))
 			}
 
-			// Process each file in small group
-			for _, file := range group.files {
-				fileName := file.FileInfo.Name()
-				filePath := filepath.Join(cfg.BasePath, fileName)
-
-				skip, err := handleDuplicate(cfg, detector, stats, filePath, fileName, file.FileInfo.Size())
-				if err != nil {
-					return err
-				}
-				if skip {
-					continue
-				}
-
-				// Process file at root
-				if ctx.isPhoto(fileName) || ctx.isMovie(fileName) {
-					if err := processMediaFile(cfg, ctx, file.FileInfo, "", destinationRoot); err != nil {
-						if cfg.ContinueOnError {
-							stats.AddError(err)
-							slog.Error("failed to process file at root, continuing", "file", fileName, "error", err)
-							continue
-						}
-						return err
-					}
-					stats.ProcessedFiles++
-				}
+			if err := processFiles(cfg, ctx, group.files, destinationRoot, stats, detector, planner); err != nil {
+				return err
 			}
 
 			// Update progress bar after processing each small group
