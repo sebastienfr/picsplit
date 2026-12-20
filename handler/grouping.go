@@ -20,22 +20,90 @@ type fileGroup struct {
 	existing   []FileMetadata // files already sorted in folderName, which are not moved
 }
 
-// collectMediaFilesWithMetadata retrieves all media files with their EXIF/video metadata,
-// and counts by extension the files left in place
-func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMetadata, map[string]int, error) {
-	entries, err := os.ReadDir(cfg.BasePath)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to read directory: %w", err)
+// libraryExtensions mark folders that applications manage as a whole: never sorted
+var libraryExtensions = map[string]bool{
+	".photoslibrary": true, // Photos
+	".photolibrary":  true, // iPhoto
+	".aplibrary":     true, // Aperture
+	".lrdata":        true, // Lightroom previews
+	".lrlibrary":     true, // Lightroom
+	".app":           true,
+	".bundle":        true,
+}
+
+// sourceFile is a file of one of the folders to sort
+type sourceFile struct {
+	dir   string
+	entry os.DirEntry
+}
+
+// sourceFiles lists the files of basePath and of its subfolders to sort, without system files
+// and symbolic links, see isSourceFolder
+func sourceFiles(basePath string) ([]sourceFile, error) {
+	var files []sourceFile
+	folders := []string{basePath}
+	for i := 0; i < len(folders); i++ {
+		entries, err := os.ReadDir(folders[i])
+		if err != nil {
+			if i == 0 {
+				return nil, fmt.Errorf("failed to read directory: %w", err)
+			}
+			slog.Warn("failed to read folder, its files are not sorted", "folder", folders[i], "error", err)
+			continue
+		}
+
+		for _, entry := range entries {
+			path := filepath.Join(folders[i], entry.Name())
+			switch {
+			case entry.IsDir():
+				if isSourceFolder(path) {
+					folders = append(folders, path)
+				}
+			case entry.Type()&os.ModeSymlink == 0 && !isSystemFile(entry.Name()):
+				files = append(files, sourceFile{dir: folders[i], entry: entry})
+			}
+		}
+	}
+	return files, nil
+}
+
+// isSourceFolder reports whether the files of a subfolder are sorted. Left out: hidden folders,
+// application libraries, and what picsplit creates: dated folders, mov/, raw/, orphan/,
+// duplicates/, and the location folders of --gps, which hold dated folders.
+func isSourceFolder(path string) bool {
+	name := filepath.Base(path)
+	if strings.HasPrefix(name, ".") || isDateFormattedName(name) || isSpecialFolder(name) ||
+		name == duplicatesFolderName || name == noLocationFolderName || libraryExtensions[strings.ToLower(filepath.Ext(name))] {
+		return false
 	}
 
-	mediaFiles := make([]FileMetadata, 0, len(entries))
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return true // reported when its files are listed
+	}
+	for _, entry := range entries {
+		if entry.IsDir() && isDateFormattedName(entry.Name()) {
+			slog.Info("skipping a folder already sorted", "folder", path)
+			return false
+		}
+	}
+	return true
+}
+
+// collectMediaFilesWithMetadata retrieves all media files with their EXIF/video metadata,
+// from the base path and its subfolders, and counts by extension the files left in place
+func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMetadata, map[string]int, error) {
+	files, err := sourceFiles(cfg.BasePath)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	mediaFiles := make([]FileMetadata, 0, len(files))
 	var exifFailCount int
 	skipped := make(map[string]int) // extension → files left in place
 
-	for _, entry := range entries {
-		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || isSystemFile(entry.Name()) {
-			continue
-		}
+	for _, file := range files {
+		entry := file.entry
 
 		info, err := entry.Info()
 		if err != nil {
@@ -51,7 +119,7 @@ func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMe
 			continue
 		}
 
-		filePath := filepath.Join(cfg.BasePath, info.Name())
+		filePath := filepath.Join(file.dir, info.Name())
 
 		// Extract metadata (EXIF/video)
 		var metadata *FileMetadata
@@ -68,6 +136,7 @@ func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMe
 				DateTime: fileTime(info),
 				GPS:      nil,
 				Source:   DateSourceModTime,
+				path:     filePath,
 			}
 		}
 

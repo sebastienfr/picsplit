@@ -192,3 +192,47 @@ func TestSplit_JoinsAnExistingEvent(t *testing.T) {
 		}
 	})
 }
+
+func TestSplit_SortsSubfolders(t *testing.T) {
+	day := time.Date(2024, 6, 15, 10, 0, 0, 0, time.Local)
+	const event = "2024 - 0615 - 1000/"
+	dir := t.TempDir()
+
+	// Two exports of different phones, with the same photo numbers
+	for _, name := range []string{"2025/IMG_1.JPG", "2025/IMG_1.AAE", "2025/IMG_1.DNG", "phone B/IMG_1.JPG", "phone B/IMG_1.AAE"} {
+		createFilesAt(t, dir, day, name)
+	}
+	createFilesAt(t, dir, day.Add(5*24*time.Hour), "2025/lonely/IMG_9.JPG")
+
+	// Folders that must not be taken apart
+	untouched := []string{".hidden/IMG_2.JPG", "Photos.photoslibrary/IMG_3.JPG", "duplicates/IMG_4.JPG",
+		"sorted before/2024 - 0101 - 1000/IMG_5.JPG", "sorted before/IMG_6.JPG"}
+	createFilesAt(t, dir, day, untouched...)
+
+	cfg := splitConfig(dir)
+	cfg.MinGroupSize = 2
+
+	report, err := Validate(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.PhotoCount != 3 || report.RawCount != 1 {
+		t.Errorf("validate counted %d photos and %d RAW files, want 3 and 1", report.PhotoCount, report.RawCount)
+	}
+
+	if err := Split(cfg); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		event + "IMG_1.JPG":     "2025/IMG_1.JPG",
+		event + "IMG_1.AAE":     "2025/IMG_1.AAE",
+		event + "raw/IMG_1.DNG": "2025/IMG_1.DNG",
+		event + "IMG_1_1.JPG":   "phone B/IMG_1.JPG",
+		event + "IMG_1_1.AAE":   "phone B/IMG_1.AAE",
+		"IMG_9.JPG":             "2025/lonely/IMG_9.JPG", // small group: at the root
+	}
+	for _, name := range untouched {
+		want[name] = name
+	}
+	assertFiles(t, dir, want)
+}

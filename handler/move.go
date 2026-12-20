@@ -34,7 +34,7 @@ func (m fileMove) dst() string {
 // sees the same collisions as a real run.
 type movePlanner struct {
 	claimed  map[string]string
-	sidecars map[string][]string // media file name → its edit files not yet moved, see assignSidecars
+	sidecars map[string][]string // media file path → its edit files not yet moved, see assignSidecars
 }
 
 func newMovePlanner() *movePlanner {
@@ -137,7 +137,7 @@ func groupByPhoto(moves []fileMove) [][]int {
 	position := make(map[string]int)
 
 	for i, m := range moves {
-		key := photoKey(m.name)
+		key := sameShotKey(m.src, m.name)
 		at, found := position[key]
 		if !found {
 			at = len(groups)
@@ -148,6 +148,17 @@ func groupByPhoto(moves []fileMove) [][]int {
 	}
 
 	return groups
+}
+
+// sameShotKey identifies the files of one shot: same photo key, in the same source folder,
+// its mov/, raw/ and orphan/ subfolders included. Two folders can hold photos with the same
+// number from different devices.
+func sameShotKey(src, name string) string {
+	dir := filepath.Dir(src)
+	if isSpecialFolder(filepath.Base(dir)) {
+		dir = filepath.Dir(dir)
+	}
+	return filepath.Join(dir, photoKey(name))
 }
 
 // photoKey identifies the photo a file belongs to, whatever its extension

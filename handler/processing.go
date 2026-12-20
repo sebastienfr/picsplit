@@ -97,7 +97,7 @@ func processFiles(cfg *Config, ctx *executionContext, group fileGroup, subfolder
 	moves := make([]fileMove, 0, len(files))
 	for i, file := range files {
 		fileName := file.FileInfo.Name()
-		filePath := filepath.Join(cfg.BasePath, fileName)
+		filePath := file.sourcePath(cfg.BasePath)
 
 		skip, err := handleDuplicate(cfg, detector, stats, planner, filePath, fileName, file.FileInfo.Size())
 		if err != nil {
@@ -131,53 +131,71 @@ func processFiles(cfg *Config, ctx *executionContext, group fileGroup, subfolder
 	return nil
 }
 
-// assignSidecars gives each edit file of dir to the media file of the same photo that is
-// closest in time, because photos from another device can share its number.
-// Returns the edit files by media file name, and the edit files without a media file.
-func assignSidecars(dir string, mediaFiles []FileMetadata) (map[string][]string, []string, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to read directory: %w", err)
-	}
-
-	byPhoto := make(map[string][]FileMetadata)
+// assignSidecars gives each edit file to the media file of the same photo, in the same folder,
+// that is closest in time, because photos from another device can share its number. It looks
+// in basePath and in every folder that holds one of mediaFiles. Returns the edit files by
+// media file path, and the edit files without a media file, relative to basePath.
+func assignSidecars(basePath string, mediaFiles []FileMetadata) (map[string][]string, []string, error) {
+	dirs := []string{basePath}
+	byShot := make(map[string][]FileMetadata)
 	for _, mf := range mediaFiles {
-		key := photoKey(mf.FileInfo.Name())
-		byPhoto[key] = append(byPhoto[key], mf)
+		src := mf.sourcePath(basePath)
+		if dir := filepath.Dir(src); !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+		key := sameShotKey(src, mf.FileInfo.Name())
+		byShot[key] = append(byShot[key], mf)
 	}
 
 	owners := make(map[string][]string)
 	var unowned []string
-	for _, entry := range entries {
-		if !entry.Type().IsRegular() || !isSidecar(entry.Name()) {
-			continue
-		}
-		candidates := byPhoto[photoKey(entry.Name())]
-		info, err := entry.Info()
-		if len(candidates) == 0 || err != nil {
-			unowned = append(unowned, entry.Name())
-			continue
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to read directory: %w", err)
 		}
 
-		edited := fileTime(info)
-		owner := candidates[0]
-		for _, candidate := range candidates[1:] {
-			if absDuration(candidate.DateTime.Sub(edited)) < absDuration(owner.DateTime.Sub(edited)) {
-				owner = candidate
+		for _, entry := range entries {
+			if !entry.Type().IsRegular() || !isSidecar(entry.Name()) {
+				continue
 			}
+			sidecar := filepath.Join(dir, entry.Name())
+			candidates := byShot[sameShotKey(sidecar, entry.Name())]
+			info, err := entry.Info()
+			if len(candidates) == 0 || err != nil {
+				unowned = append(unowned, relativeTo(basePath, sidecar))
+				continue
+			}
+
+			edited := fileTime(info)
+			owner := candidates[0]
+			for _, candidate := range candidates[1:] {
+				if absDuration(candidate.DateTime.Sub(edited)) < absDuration(owner.DateTime.Sub(edited)) {
+					owner = candidate
+				}
+			}
+			ownerPath := owner.sourcePath(basePath)
+			owners[ownerPath] = append(owners[ownerPath], sidecar)
 		}
-		owners[owner.FileInfo.Name()] = append(owners[owner.FileInfo.Name()], filepath.Join(dir, entry.Name()))
 	}
 	return owners, unowned, nil
 }
 
+// relativeTo shortens path for messages, keeping it whole when it is not under basePath
+func relativeTo(basePath, path string) string {
+	if rel, err := filepath.Rel(basePath, path); err == nil && !strings.HasPrefix(rel, "..") {
+		return rel
+	}
+	return path
+}
+
 // reportSidecarsLeft warns about edit files that stay in place because their photo
 // is missing or was not moved
-func reportSidecarsLeft(unowned []string, notAttached map[string][]string) {
+func reportSidecarsLeft(basePath string, unowned []string, notAttached map[string][]string) {
 	left := slices.Clone(unowned)
 	for _, sidecars := range notAttached {
 		for _, sidecar := range sidecars {
-			left = append(left, filepath.Base(sidecar))
+			left = append(left, relativeTo(basePath, sidecar))
 		}
 	}
 	if len(left) == 0 {
@@ -208,13 +226,13 @@ func attachSidecars(ctx *executionContext, moves []fileMove, sidecars map[string
 	photoDirs := make(map[string]string)
 	for _, move := range moves {
 		if ctx.isPhoto(move.name) && !ctx.isRaw(move.name) {
-			photoDirs[photoKey(move.name)] = move.dir
+			photoDirs[sameShotKey(move.src, move.name)] = move.dir
 		}
 	}
 
 	for _, move := range moves {
-		owner := filepath.Base(move.src)
-		dir, found := photoDirs[photoKey(move.name)]
+		owner := move.src
+		dir, found := photoDirs[sameShotKey(move.src, move.name)]
 		if !found {
 			dir = eventDir
 		}

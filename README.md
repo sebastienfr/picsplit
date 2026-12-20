@@ -453,6 +453,15 @@ Dates are read from the metadata of every photo format that carries EXIF (PNG an
 
 Files with any other extension stay in place, and the run ends with a warning that lists them by extension.
 
+### Subfolders
+
+Subfolders are sorted too: `picsplit ~/Photos/iPhone` sorts `2025/`, `2026/` or `100APPLE/` in one run, and their files go to dated folders at the top level. Small groups go to the top level as well. Two different files with the same name get a suffix (`IMG_1234_1.JPG`), never replace each other; the emptied subfolders stay, unless you add `--cleanup-empty-dirs`.
+
+picsplit leaves alone:
+- hidden folders (`.something`) and application libraries (`.photoslibrary`, `.lrdata`…);
+- the folders it creates: dated folders, `mov/`, `raw/`, `orphan/`, `duplicates/`, `NoLocation/`;
+- any folder that holds dated folders, such as the location folders of `--gps` or a folder you already sorted.
+
 **+ Custom extensions** via `--photo-ext`, `--video-ext`, `--raw-ext` flags.
 
 ---

@@ -108,7 +108,7 @@ func splitInternal(cfg *Config) error {
 	var unownedSidecars []string
 	defer func() {
 		reportSkippedFiles(skipped)
-		reportSidecarsLeft(unownedSidecars, planner.sidecars)
+		reportSidecarsLeft(cfg.BasePath, unownedSidecars, planner.sidecars)
 	}()
 
 	if len(mediaFiles) == 0 {
@@ -150,8 +150,7 @@ func splitInternal(cfg *Config) error {
 
 		// Add to size pre-filtering (duplicates optimization)
 		if cfg.DetectDuplicates {
-			filePath := filepath.Join(cfg.BasePath, mf.FileInfo.Name())
-			detector.AddFile(filePath, mf.FileInfo.Size())
+			detector.AddFile(mf.sourcePath(cfg.BasePath), mf.FileInfo.Size())
 		}
 	}
 

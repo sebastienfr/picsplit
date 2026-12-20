@@ -129,19 +129,16 @@ func Validate(cfg *Config) (*ValidationReport, error) {
 		return nil, fmt.Errorf("failed to initialize extension context: %w", err)
 	}
 
-	// Fast scan without EXIF extraction
-	entries, err := os.ReadDir(cfg.BasePath)
+	// Fast scan without EXIF extraction, of the same files as the run
+	files, err := sourceFiles(cfg.BasePath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read directory: %w", err)
+		return nil, err
 	}
 
 	unknownExts := make(map[string]int) // extension → files left in place
 
-	for _, entry := range entries {
-		// Same filter as the run, so that the announced counts match
-		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || isSystemFile(entry.Name()) {
-			continue
-		}
+	for _, src := range files {
+		entry := src.entry
 
 		info, err := entry.Info()
 		if err != nil {
@@ -172,7 +169,7 @@ func Validate(cfg *Config) (*ValidationReport, error) {
 
 		// Check permissions (basic read access)
 		if isMediaFile {
-			filePath := filepath.Join(cfg.BasePath, info.Name())
+			filePath := filepath.Join(src.dir, info.Name())
 			file, err := os.Open(filePath)
 			if err != nil {
 				errType := ErrTypeIO

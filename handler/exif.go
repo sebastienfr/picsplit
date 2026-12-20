@@ -98,7 +98,16 @@ type FileMetadata struct {
 	GPS      *GPSCoord
 	Source   DateSource
 
+	path           string // where the file is, see sourcePath
 	existingFolder string // dated folder holding the file when it is already sorted
+}
+
+// sourcePath returns where the file is, by default directly in basePath
+func (f FileMetadata) sourcePath(basePath string) string {
+	if f.path != "" {
+		return f.path
+	}
+	return filepath.Join(basePath, f.FileInfo.Name())
 }
 
 // ExtractMetadata extracts all metadata from a file (date and GPS if available)
@@ -109,6 +118,7 @@ func ExtractMetadata(ctx *executionContext, filePath string, info os.FileInfo) (
 		DateTime: fileTime(info),
 		GPS:      nil,
 		Source:   DateSourceModTime,
+		path:     filePath,
 	}
 
 	// Determine file type using context

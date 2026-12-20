@@ -311,7 +311,7 @@ func TestValidate(t *testing.T) {
 		}
 	})
 
-	t.Run("ignores subdirectories", func(t *testing.T) {
+	t.Run("counts subdirectories", func(t *testing.T) {
 		tempDir := t.TempDir()
 
 		// Create a subdirectory with files
@@ -341,9 +341,9 @@ func TestValidate(t *testing.T) {
 			t.Fatalf("Validate() failed: %v", err)
 		}
 
-		// Should only count file in main directory
-		if report.TotalFiles != 1 {
-			t.Errorf("expected 1 file (ignoring subdirectories), got %d", report.TotalFiles)
+		// Subfolders are sorted too, so they are counted
+		if report.TotalFiles != 2 {
+			t.Errorf("expected 2 files (subfolders included), got %d", report.TotalFiles)
 		}
 	})
 

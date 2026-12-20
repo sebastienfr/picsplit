@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Dates of PNG and Canon CR3 files** are read from their EXIF
 - **Files left in place because of their extension** are reported at the end of the run, counted by extension
 - **iPhone edit files (`.AAE`, `.DAT`) left without their photo** are reported at the end of the run
+- **Subfolders are sorted**, as the README already claimed: one run sorts `2025/`, `2026/` or `100APPLE/` into dated folders at the top level. Hidden folders, application libraries and folders already sorted are left alone. `--mode validate` counts the same files
 
 ### Changed
 - **Go 1.27** is required, and golangci-lint v2 replaces staticcheck in the CI
