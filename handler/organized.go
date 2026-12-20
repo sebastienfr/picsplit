@@ -91,11 +91,11 @@ func isOrganizedFolder(basePath string) bool {
 
 // refreshOrphanRAW scans organized folders and separates orphan RAW files
 // This is used when picsplit is run on an already organized directory
-func refreshOrphanRAW(cfg *Config, ctx *executionContext) error {
+func refreshOrphanRAW(cfg *Config, ctx *executionContext) (err error) {
 	slog.Info("detected organized folder structure - refreshing orphan RAW separation")
 
 	stats := NewProcessingStats()
-	defer finalizeProcessing(cfg, stats)
+	defer func() { finalizeProcessing(cfg, stats, err == nil) }()
 
 	// Check if we're IN a date-formatted folder (e.g., running picsplit inside "2024 - 1220 - 0900")
 	absPath, err := filepath.Abs(cfg.BasePath)

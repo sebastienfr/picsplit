@@ -4,8 +4,11 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"strings"
 )
 
 const partialHashSize int64 = 65536
@@ -32,6 +35,49 @@ func NewDuplicateDetector(enabled bool) *DuplicateDetector {
 	}
 }
 
+// registerSortedFiles makes the media files already sorted under the base path the originals
+// of any copy among the files to sort, so that a copy is still caught on a later run.
+// Only files of a size shared with another file are hashed.
+func registerSortedFiles(cfg *Config, ctx *executionContext, d *DuplicateDetector, toSort []FileMetadata) {
+	pending := make(map[string]bool, len(toSort))
+	for _, f := range toSort {
+		pending[f.sourcePath(cfg.BasePath)] = true
+	}
+
+	type sortedFile struct {
+		path string
+		size int64
+	}
+	var sorted []sortedFile
+	_ = filepath.WalkDir(cfg.BasePath, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		name := entry.Name()
+		if entry.IsDir() {
+			if path != cfg.BasePath && (strings.HasPrefix(name, ".") || name == duplicatesFolderName ||
+				libraryExtensions[strings.ToLower(filepath.Ext(name))]) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !entry.Type().IsRegular() || pending[path] || isSystemFile(name) || !ctx.isMediaFile(name) {
+			return nil
+		}
+		if info, err := entry.Info(); err == nil {
+			sorted = append(sorted, sortedFile{path, info.Size()})
+			d.AddFile(path, info.Size())
+		}
+		return nil
+	})
+
+	for _, f := range sorted {
+		if _, _, err := d.Check(f.path, f.size); err != nil {
+			slog.Debug("failed to check a sorted file for duplicates", "file", f.path, "error", err)
+		}
+	}
+}
+
 // AddFile adds a file to size pre-filtering
 // This step is optional but improves performance
 func (d *DuplicateDetector) AddFile(filePath string, size int64) {
@@ -45,6 +91,11 @@ func (d *DuplicateDetector) AddFile(filePath string, size int64) {
 // Returns (isDuplicate, originalPath, error)
 func (d *DuplicateDetector) Check(filePath string, size int64) (bool, string, error) {
 	if !d.enabled {
+		return false, "", nil
+	}
+
+	// Empty files are failed copies, not copies of each other
+	if size == 0 {
 		return false, "", nil
 	}
 

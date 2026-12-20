@@ -12,7 +12,7 @@ import (
 
 // handleDuplicate checks if a file is a duplicate and handles it according to config.
 // Returns true if the file should be skipped (was a duplicate that was handled).
-func handleDuplicate(cfg *Config, detector *DuplicateDetector, stats *ProcessingStats, planner *movePlanner, filePath string, fileName string, fileSize int64) (skip bool, err error) {
+func handleDuplicate(cfg *Config, ctx *executionContext, detector *DuplicateDetector, stats *ProcessingStats, planner *movePlanner, filePath string, fileName string, fileSize int64) (skip bool, err error) {
 	if !cfg.DetectDuplicates {
 		return false, nil
 	}
@@ -32,18 +32,23 @@ func handleDuplicate(cfg *Config, detector *DuplicateDetector, stats *Processing
 	if cfg.SkipDuplicates {
 		slog.Info("skipping duplicate", "file", fileName, "original", filepath.Base(original))
 		stats.DuplicatesSkipped++
+		delete(planner.sidecars, filePath) // its edit files stay with it
 		return true, nil
 	}
 
 	if cfg.MoveDuplicates {
-		toDuplicates := []fileMove{{src: filePath, dir: filepath.Join(cfg.BasePath, duplicatesFolderName), name: fileName}}
-		if mvErr := planner.plan(toDuplicates)[0].execute(cfg.Mode == ModeDryRun); mvErr != nil {
-			slog.Error("failed to move duplicate", "file", fileName, "error", mvErr)
-			if cfg.ContinueOnError {
-				stats.AddError(fmt.Errorf("failed to move duplicate %s: %w", fileName, mvErr))
-				return true, nil
+		// Its edit files go along with it
+		duplicatesDir := filepath.Join(cfg.BasePath, duplicatesFolderName)
+		toDuplicates := attachSidecars(ctx, []fileMove{{src: filePath, dir: duplicatesDir, name: fileName}}, planner.sidecars, duplicatesDir)
+		for _, move := range planner.plan(toDuplicates) {
+			if mvErr := move.execute(cfg.Mode == ModeDryRun); mvErr != nil {
+				slog.Error("failed to move duplicate", "file", move.src, "error", mvErr)
+				if cfg.ContinueOnError {
+					stats.AddError(fmt.Errorf("failed to move duplicate %s: %w", move.src, mvErr))
+					return true, nil
+				}
+				return false, mvErr
 			}
-			return false, mvErr
 		}
 		if cfg.Mode == ModeDryRun {
 			slog.Info("would move duplicate", "file", fileName, "to", duplicatesFolderName+"/", "original", filepath.Base(original))
@@ -58,23 +63,35 @@ func handleDuplicate(cfg *Config, detector *DuplicateDetector, stats *Processing
 	return false, nil
 }
 
-// processGroup processes all files in a group
-func processGroup(cfg *Config, ctx *executionContext, group fileGroup, stats *ProcessingStats, detector *DuplicateDetector, planner *movePlanner) error {
-	// Create main folder (unless dry-run)
-	if cfg.Mode != ModeDryRun {
-		groupDir := filepath.Join(cfg.BasePath, group.folderName)
-		if err := os.MkdirAll(groupDir, permDirectory); err != nil {
-			return fmt.Errorf("failed to create folder %s: %w", groupDir, err)
+// processGroup processes all files in a group. Its folder is created by the first move into it.
+func processGroup(cfg *Config, ctx *executionContext, group fileGroup, stats *ProcessingStats, planner *movePlanner) error {
+	return processFiles(cfg, ctx, group, true, stats, planner)
+}
+
+// setAsideDuplicates handles the duplicates before grouping, so that they neither count towards
+// --min-group-size nor leave an empty dated folder. Files are checked in date order, so that
+// an original comes before its copies. Returns the files to sort.
+func setAsideDuplicates(cfg *Config, ctx *executionContext, detector *DuplicateDetector, stats *ProcessingStats, planner *movePlanner, files []FileMetadata) ([]FileMetadata, error) {
+	ordered := slices.Clone(files)
+	sortFilesByDateTime(ordered)
+
+	kept := make([]FileMetadata, 0, len(ordered))
+	for _, file := range ordered {
+		skip, err := handleDuplicate(cfg, ctx, detector, stats, planner, file.sourcePath(cfg.BasePath), file.FileInfo.Name(), file.FileInfo.Size())
+		if err != nil {
+			return nil, err
+		}
+		if !skip {
+			kept = append(kept, file)
 		}
 	}
-
-	return processFiles(cfg, ctx, group, true, stats, detector, planner)
+	return kept, nil
 }
 
 // processFiles moves the files of group into its folder, relative to the base path ("" for the
 // base path itself). Without subfolders, RAW files and videos stay next to their photos
 // instead of going to raw/ and mov/.
-func processFiles(cfg *Config, ctx *executionContext, group fileGroup, subfolders bool, stats *ProcessingStats, detector *DuplicateDetector, planner *movePlanner) error {
+func processFiles(cfg *Config, ctx *executionContext, group fileGroup, subfolders bool, stats *ProcessingStats, planner *movePlanner) error {
 	files, folder := group.files, group.folderName
 
 	// A RAW file is paired when a photo of the same shot is in the same group or its folder
@@ -98,15 +115,6 @@ func processFiles(cfg *Config, ctx *executionContext, group fileGroup, subfolder
 	for i, file := range files {
 		fileName := file.FileInfo.Name()
 		filePath := file.sourcePath(cfg.BasePath)
-
-		skip, err := handleDuplicate(cfg, detector, stats, planner, filePath, fileName, file.FileInfo.Size())
-		if err != nil {
-			return err
-		}
-		if skip {
-			continue
-		}
-
 		if ctx.isPhoto(fileName) || ctx.isMovie(fileName) {
 			moves = append(moves, fileMove{src: filePath, dir: destinations[i], name: fileName})
 		}

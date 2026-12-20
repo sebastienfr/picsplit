@@ -56,8 +56,10 @@ func Split(cfg *Config) error {
 
 // finalizeProcessing handles cleanup of empty directories and prints the processing summary.
 // Used as a deferred call in both splitInternal and refreshOrphanRAW.
-func finalizeProcessing(cfg *Config, stats *ProcessingStats) {
-	if cfg.CleanupEmptyDirs && cfg.Mode != ModeValidate {
+func finalizeProcessing(cfg *Config, stats *ProcessingStats, succeeded bool) {
+	if cfg.CleanupEmptyDirs && cfg.Mode != ModeValidate && !succeeded {
+		slog.Warn("empty directories not cleaned up: the run did not complete")
+	} else if cfg.CleanupEmptyDirs && cfg.Mode != ModeValidate {
 		slog.Info("cleaning up empty directories", "path", cfg.BasePath)
 		result, err := CleanupEmptyDirs(cfg.BasePath, cfg.Mode, cfg.Force, cfg.CleanupIgnore)
 		if err != nil {
@@ -75,7 +77,7 @@ func finalizeProcessing(cfg *Config, stats *ProcessingStats) {
 }
 
 // splitInternal is the internal implementation of Split
-func splitInternal(cfg *Config) error {
+func splitInternal(cfg *Config) (err error) {
 	// Create execution context with custom extensions
 	ctx, err := newExecutionContext(cfg)
 	if err != nil {
@@ -111,17 +113,17 @@ func splitInternal(cfg *Config) error {
 		reportSidecarsLeft(cfg.BasePath, unownedSidecars, planner.sidecars)
 	}()
 
+	// Statistics first: the summary and the cleanup also follow a run with nothing to sort
+	stats := NewProcessingStats()
+	stats.TotalFiles = len(mediaFiles)
+	defer func() { finalizeProcessing(cfg, stats, err == nil) }()
+
 	if len(mediaFiles) == 0 {
 		slog.Info("no media files found")
 		return nil
 	}
 
 	slog.Info("media files collected", "count", len(mediaFiles))
-
-	// Initialize processing statistics
-	stats := NewProcessingStats()
-	stats.TotalFiles = len(mediaFiles)
-	defer finalizeProcessing(cfg, stats)
 
 	// Create duplicate detector if enabled
 	detector := NewDuplicateDetector(cfg.DetectDuplicates)
@@ -154,8 +156,16 @@ func splitInternal(cfg *Config) error {
 		}
 	}
 
+	// Edit files are assigned first, so that they also follow a duplicate set aside
 	if planner.sidecars, unownedSidecars, err = assignSidecars(cfg.BasePath, mediaFiles); err != nil {
 		return err
+	}
+
+	if cfg.DetectDuplicates {
+		registerSortedFiles(cfg, ctx, detector, mediaFiles)
+		if mediaFiles, err = setAsideDuplicates(cfg, ctx, detector, stats, planner, mediaFiles); err != nil {
+			return err
+		}
 	}
 
 	var groups []fileGroup
@@ -322,7 +332,7 @@ func splitInternal(cfg *Config) error {
 				"files", len(group.files))
 		}
 
-		if err := processGroup(cfg, ctx, group, stats, detector, planner); err != nil {
+		if err := processGroup(cfg, ctx, group, stats, planner); err != nil {
 			// Track error at group level
 			stats.AddError(&PicsplitError{
 				Type:    ErrTypeIO,
@@ -369,7 +379,7 @@ func splitInternal(cfg *Config) error {
 					"files", len(group.files))
 			}
 
-			if err := processFiles(cfg, ctx, fileGroup{folderName: destinationRoot, files: group.files}, false, stats, detector, planner); err != nil {
+			if err := processFiles(cfg, ctx, fileGroup{folderName: destinationRoot, files: group.files}, false, stats, planner); err != nil {
 				return err
 			}
 

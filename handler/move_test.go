@@ -48,8 +48,10 @@ func assertFiles(t *testing.T, root string, want map[string]string) {
 	t.Helper()
 	got := listFiles(t, root)
 	for path, content := range want {
-		if got[path] != content {
-			t.Errorf("%s contains %q, want %q", path, got[path], content)
+		if actual, found := got[path]; !found {
+			t.Errorf("%s is missing", path)
+		} else if actual != content {
+			t.Errorf("%s contains %q, want %q", path, actual, content)
 		}
 	}
 	if len(got) != len(want) {

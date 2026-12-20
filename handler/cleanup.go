@@ -66,6 +66,13 @@ func CleanupEmptyDirs(rootPath string, mode ExecutionMode, force bool, customIgn
 		return result, nil
 	}
 
+	// A link to the folder is cleaned like the folder: WalkDir does not follow its root
+	if info, err := os.Lstat(rootPath); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if resolved, err := filepath.EvalSymlinks(rootPath); err == nil {
+			rootPath = resolved
+		}
+	}
+
 	// Combine default ignored files with user's custom list
 	allIgnoredFiles := append([]string{}, ignoredFiles...)
 	allIgnoredFiles = append(allIgnoredFiles, customIgnoredFiles...)
@@ -99,7 +106,7 @@ func CleanupEmptyDirs(rootPath string, mode ExecutionMode, force bool, customIgn
 			return fs.SkipDir
 		}
 
-		if isProtectedDir(path) {
+		if isProtectedDir(path) || strings.HasPrefix(d.Name(), ".") || libraryExtensions[strings.ToLower(filepath.Ext(d.Name()))] {
 			slog.Debug("skipping protected directory", "path", path)
 			return fs.SkipDir
 		}
@@ -112,16 +119,19 @@ func CleanupEmptyDirs(rootPath string, mode ExecutionMode, force bool, customIgn
 		return result, fmt.Errorf("failed to walk directory tree: %w", err)
 	}
 
-	// Find initially empty directories for user confirmation
+	// Plan every removal, deepest first: a folder that only holds folders planned for removal
+	// is removed too, so the confirmation and the dry run list exactly what goes
 	var emptyDirs []string
+	planned := make(map[string]bool)
 	for _, dir := range slices.Backward(allDirs) {
-		empty, checkErr := isDirEmptyWithIgnored(dir, allIgnoredFiles)
+		empty, checkErr := isDirEmptyAfter(dir, allIgnoredFiles, planned)
 		if checkErr != nil {
 			slog.Warn("failed to check if directory is empty", "path", dir, "error", checkErr)
 			result.FailedDirs[dir] = checkErr
 			continue
 		}
 		if empty {
+			planned[dir] = true
 			emptyDirs = append(emptyDirs, dir)
 		}
 	}
@@ -138,16 +148,12 @@ func CleanupEmptyDirs(rootPath string, mode ExecutionMode, force bool, customIgn
 		}
 	}
 
-	// Process all directories bottom-up (deepest first)
-	for _, dir := range slices.Backward(allDirs) {
-		empty, checkErr := isDirEmptyWithIgnored(dir, allIgnoredFiles)
-		if checkErr != nil {
-			result.FailedDirs[dir] = checkErr
-			continue
-		}
-
-		if !empty {
-			continue
+	// Remove the planned directories, deepest first; a file added meanwhile keeps its folder
+	for _, dir := range emptyDirs {
+		if mode == ModeRun {
+			if empty, checkErr := isDirEmptyWithIgnored(dir, allIgnoredFiles); checkErr != nil || !empty {
+				continue
+			}
 		}
 
 		if mode == ModeDryRun {
@@ -179,6 +185,11 @@ func isDirEmpty(path string) (bool, error) {
 
 // isDirEmptyWithIgnored checks if a directory is empty ignoring certain files
 func isDirEmptyWithIgnored(path string, ignoredFilesList []string) (bool, error) {
+	return isDirEmptyAfter(path, ignoredFilesList, nil)
+}
+
+// isDirEmptyAfter checks if a directory only holds ignored files and directories in removed
+func isDirEmptyAfter(path string, ignoredFilesList []string, removed map[string]bool) (bool, error) {
 	entries, err := os.ReadDir(path)
 	if err != nil {
 		return false, fmt.Errorf("failed to read directory: %w", err)
@@ -189,6 +200,9 @@ func isDirEmptyWithIgnored(path string, ignoredFilesList []string) (bool, error)
 	for _, entry := range entries {
 		// Ignore specified files
 		if !entry.IsDir() && isIgnoredFile(entry.Name(), ignoredFilesList) {
+			continue
+		}
+		if entry.IsDir() && removed[filepath.Join(path, entry.Name())] {
 			continue
 		}
 		realCount++

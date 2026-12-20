@@ -2761,7 +2761,7 @@ func TestProcessMediaFile_PhotoAtRoot(t *testing.T) {
 
 	ctx := newDefaultExecutionContext()
 
-	err = processFiles(cfg, ctx, fileGroup{folderName: "", files: []FileMetadata{{FileInfo: fi}}}, false, NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
+	err = processFiles(cfg, ctx, fileGroup{folderName: "", files: []FileMetadata{{FileInfo: fi}}}, false, NewProcessingStats(), newMovePlanner())
 	if err != nil {
 		t.Fatalf("processFiles() error: %v", err)
 	}
@@ -2790,7 +2790,7 @@ func TestProcessMediaFile_MovieAtRoot(t *testing.T) {
 
 	ctx := newDefaultExecutionContext()
 
-	err = processFiles(cfg, ctx, fileGroup{folderName: "", files: []FileMetadata{{FileInfo: fi}}}, false, NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
+	err = processFiles(cfg, ctx, fileGroup{folderName: "", files: []FileMetadata{{FileInfo: fi}}}, false, NewProcessingStats(), newMovePlanner())
 	if err != nil {
 		t.Fatalf("processFiles() error: %v", err)
 	}
@@ -2825,7 +2825,7 @@ func TestProcessMediaFile_RAWAtRoot(t *testing.T) {
 		t.Fatalf("failed to stat JPEG file: %v", err)
 	}
 
-	err = processFiles(cfg, ctx, fileGroup{folderName: "", files: []FileMetadata{{FileInfo: fiRAW}, {FileInfo: fiJPG}}}, false, NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
+	err = processFiles(cfg, ctx, fileGroup{folderName: "", files: []FileMetadata{{FileInfo: fiRAW}, {FileInfo: fiJPG}}}, false, NewProcessingStats(), newMovePlanner())
 	if err != nil {
 		t.Fatalf("processFiles() RAW error: %v", err)
 	}
@@ -2858,7 +2858,7 @@ func TestProcessMediaFile_PhotoWithDestinationRoot(t *testing.T) {
 
 	ctx := newDefaultExecutionContext()
 
-	err = processFiles(cfg, ctx, fileGroup{folderName: locationRoot, files: []FileMetadata{{FileInfo: fi}}}, false, NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
+	err = processFiles(cfg, ctx, fileGroup{folderName: locationRoot, files: []FileMetadata{{FileInfo: fi}}}, false, NewProcessingStats(), newMovePlanner())
 	if err != nil {
 		t.Fatalf("processFiles() with destination root error: %v", err)
 	}
@@ -2894,7 +2894,7 @@ func TestProcessMediaFile_MovieWithDestinationRoot(t *testing.T) {
 
 	ctx := newDefaultExecutionContext()
 
-	err = processFiles(cfg, ctx, fileGroup{folderName: locationRoot, files: []FileMetadata{{FileInfo: fi}}}, false, NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
+	err = processFiles(cfg, ctx, fileGroup{folderName: locationRoot, files: []FileMetadata{{FileInfo: fi}}}, false, NewProcessingStats(), newMovePlanner())
 	if err != nil {
 		t.Fatalf("processFiles() with destination root error: %v", err)
 	}

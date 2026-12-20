@@ -763,7 +763,9 @@ picsplit --gps --cleanup-empty-dirs --force ./photos
    ```
    - Accepts: `y`, `yes`, `o`, `oui` (case-insensitive)
 
-4. **Protected directories**: Never scanned or removed: `.git`, `.svn`, `.hg`, `node_modules`
+4. **Protected directories**: Never scanned or removed: `.git`, `.svn`, `.hg`, `node_modules`, hidden folders (`.something`) and application libraries (`.photoslibrary`, `.lrdata`…)
+5. **Only after a complete run**: when the sort stops on an error, no folder is removed
+6. **Exact list**: the confirmation lists every folder that will go, nested empty folders included
 
 **Mode behavior:**
 - ✅ `--mode validate`: Cleanup is skipped entirely
@@ -875,8 +877,10 @@ picsplit --dd --md --cleanup-empty-dirs ./photos
 
 2. **SHA256 hashing**:
    - Calculates SHA256 hash of file content
-   - First file with a hash becomes the "original"
-   - Subsequent files with same hash are marked as duplicates
+   - Files already sorted come first, then the others by date, the original before its copies (`IMG_1.JPG` before `IMG_1 (1).JPG`): the first file with a hash becomes the "original"
+   - Subsequent files with same hash are marked as duplicates, so a copy imported again later is still caught
+   - Duplicates are set aside before grouping: they do not count towards `--min-group-size`, and their edit files (`.AAE`) go with them
+   - Empty files are never duplicates: they are reported as probably incomplete copies
 
 3. **Three modes**:
    - **Detection-only** (`--detect-duplicates`): Warns but processes all files

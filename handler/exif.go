@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,8 +46,14 @@ const (
 	localAsUTCTolerance = 5 * time.Second
 
 	// HEIC, AVIF and WebP keep their EXIF block near the start of the file
-	maxEXIFSearchBytes = 4 << 20
+	maxEXIFSearchBytes  = 4 << 20
+	jpegEXIFSearchBytes = 64 << 10 // the EXIF segment of a JPEG is within its first 64 KB
+	maxIFDs             = 1000     // real files hold a handful of directories
+	ifdEntrySize        = 12
 )
+
+// errIFDCycle rejects EXIF data that goexif would decode forever
+var errIFDCycle = errors.New("EXIF directories form a loop")
 
 var (
 	// EXIF blocks start with "Exif\0\0" (JPEG, HEIC) or follow a RIFF "EXIF" chunk header (WebP)
@@ -427,9 +435,22 @@ func isValidDateTime(t time.Time) bool {
 // decodeEXIF decodes the EXIF of a photo. goexif reads JPEG and TIFF-based files;
 // for HEIC, AVIF, WebP, or a JPEG with another block first, the EXIF block is searched in the file.
 func decodeEXIF(f *os.File) (*exif.Exif, error) {
-	x, err := exif.Decode(f)
-	if isUsableEXIF(x, err) {
-		return x, nil
+	// goexif decodes forever a directory chain that loops: look at the TIFF data first,
+	// the file itself (TIFF, DNG…) or the EXIF segment of a JPEG, within its first segments
+	start, err := io.ReadAll(io.LimitReader(f, jpegEXIFSearchBytes))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read file: %w", err)
+	}
+	isCyclic := func(block []byte) bool { return hasIFDCycle(bytes.NewReader(block)) }
+	err = errIFDCycle
+	if !hasIFDCycle(f) && !slices.ContainsFunc(exifBlocks(start), isCyclic) {
+		if _, seekErr := f.Seek(0, io.SeekStart); seekErr != nil {
+			return nil, seekErr
+		}
+		var x *exif.Exif
+		if x, err = exif.Decode(f); isUsableEXIF(x, err) {
+			return x, nil
+		}
 	}
 
 	if _, seekErr := f.Seek(0, io.SeekStart); seekErr != nil {
@@ -441,11 +462,44 @@ func decodeEXIF(f *os.File) (*exif.Exif, error) {
 	}
 
 	for _, block := range exifBlocks(head) {
+		if isCyclic(block) {
+			continue
+		}
 		if x, blockErr := exif.Decode(bytes.NewReader(block)); isUsableEXIF(x, blockErr) {
 			return x, nil
 		}
 	}
 	return nil, err
+}
+
+// hasIFDCycle reports TIFF data whose chain of directories loops or never ends
+func hasIFDCycle(r io.ReaderAt) bool {
+	header := make([]byte, 8)
+	if _, err := r.ReadAt(header, 0); err != nil || !hasTIFFHeader(header) {
+		return false
+	}
+	var order binary.ByteOrder = binary.BigEndian
+	if header[0] == 'I' {
+		order = binary.LittleEndian
+	}
+
+	visited := make(map[uint32]bool)
+	field := make([]byte, 4)
+	for offset := order.Uint32(header[4:]); offset != 0; offset = order.Uint32(field) {
+		if visited[offset] || len(visited) >= maxIFDs {
+			return true
+		}
+		visited[offset] = true
+
+		if _, err := r.ReadAt(field[:2], int64(offset)); err != nil {
+			return false // truncated: goexif stops with an error
+		}
+		entries := int64(order.Uint16(field[:2]))
+		if _, err := r.ReadAt(field, int64(offset)+2+entries*ifdEntrySize); err != nil {
+			return false
+		}
+	}
+	return false
 }
 
 // exifBlocks returns the candidate EXIF blocks of a file, each starting with a TIFF header

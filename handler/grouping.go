@@ -120,6 +120,9 @@ func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMe
 		}
 
 		filePath := filepath.Join(file.dir, info.Name())
+		if info.Size() == 0 {
+			slog.Warn("empty file, probably an incomplete copy", "file", filePath)
+		}
 
 		// Extract metadata (EXIF/video)
 		var metadata *FileMetadata

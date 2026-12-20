@@ -45,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--mode validate` failed on any folder with `.DS_Store`, PNG or other unknown files**, and suggested a flag that does not exist. Unknown files are now warnings, with the right flag; symbolic links are skipped as in a run
 - **`picsplit` without a folder sorted the current directory at once**. A run now needs an explicit folder (`.` for the current one)
 - **The Quick Start copied photos with `cp -r`**, which resets the dates used for files without metadata: it now uses `cp -Rp`
+- **`--cleanup-empty-dirs` removed folders inside Photos and Lightroom libraries**, and ran even after a failed sort. Hidden folders and application libraries are now left alone, and nothing is removed after a failure. The cleanup also runs when there is nothing to sort, follows a link given as the folder, and its confirmation lists every folder it removes
+- **Duplicates were handled group by group**: a group of copies left an empty dated folder, and copies counted towards `--min-group-size`. They are now set aside before grouping, with their edit files
+- **A copy of a photo sorted in an earlier run was not detected**: files already sorted are now compared too
+- **Empty files were taken for duplicates of each other**, even a photo and a video
+- **A damaged EXIF block whose directories loop hung the run**
 - **iPhone edit data (`.AAE`, `.DAT`) stayed at the root** while their photo was moved. They now follow their photo, and `merge` and `validate` accept them
 
 ---
