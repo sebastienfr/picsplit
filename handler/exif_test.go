@@ -415,41 +415,6 @@ func createTestMP4WithTimestamp(t *testing.T, creationTime time.Time) string {
 	return tempMP4
 }
 
-func TestExtractEXIFDate_WithValidEXIF(t *testing.T) {
-	tempDir := t.TempDir()
-	testFile := filepath.Join(tempDir, "test_exif.jpg")
-
-	// Create JPEG with EXIF date: 2024-06-15 14:30:00
-	expectedDate := time.Date(2024, 6, 15, 14, 30, 0, 0, time.UTC)
-	createJPEGWithEXIF(t, testFile, expectedDate)
-
-	// Extract EXIF date
-	actualDate, err := extractEXIFDate(testFile)
-	if err != nil {
-		t.Fatalf("extractEXIFDate() failed: %v", err)
-	}
-
-	// Compare dates (allow some tolerance for formatting)
-	if actualDate.Format("2006-01-02 15:04:05") != expectedDate.Format("2006-01-02 15:04:05") {
-		t.Errorf("extractEXIFDate() = %v, want %v", actualDate, expectedDate)
-	}
-}
-
-func TestExtractEXIFDate_InvalidFile(t *testing.T) {
-	tempDir := t.TempDir()
-	testFile := filepath.Join(tempDir, "invalid.jpg")
-
-	// Create file with invalid EXIF data
-	if err := os.WriteFile(testFile, []byte("not a valid JPEG"), 0600); err != nil {
-		t.Fatalf("failed to create test file: %v", err)
-	}
-
-	_, err := extractEXIFDate(testFile)
-	if err == nil {
-		t.Error("extractEXIFDate() expected error for invalid EXIF, got nil")
-	}
-}
-
 func TestExtractMetadata_WithEXIF(t *testing.T) {
 	tempDir := t.TempDir()
 	testFile := filepath.Join(tempDir, "photo.jpg")
@@ -535,33 +500,6 @@ func TestExtractMetadata_RAWWithoutJPEG(t *testing.T) {
 	// Should fallback to ModTime
 	if metadata.Source != DateSourceModTime {
 		t.Errorf("ExtractMetadata() source = %v, want %v", metadata.Source, DateSourceModTime)
-	}
-}
-
-func TestExtractGPS_NoGPSData(t *testing.T) {
-	tempDir := t.TempDir()
-	testFile := filepath.Join(tempDir, "no_gps.jpg")
-
-	// Create JPEG without GPS
-	createJPEGWithEXIF(t, testFile, time.Now())
-
-	_, err := extractGPS(testFile)
-	if err == nil {
-		t.Error("extractGPS() expected error for file without GPS, got nil")
-	}
-}
-
-func TestExtractGPS_InvalidFile(t *testing.T) {
-	tempDir := t.TempDir()
-	testFile := filepath.Join(tempDir, "invalid.jpg")
-
-	if err := os.WriteFile(testFile, []byte("not valid"), 0600); err != nil {
-		t.Fatalf("failed to create test file: %v", err)
-	}
-
-	_, err := extractGPS(testFile)
-	if err == nil {
-		t.Error("extractGPS() expected error for invalid file, got nil")
 	}
 }
 
@@ -755,23 +693,9 @@ func TestExtractMetadata_MovieFallback(t *testing.T) {
 	}
 }
 
-func TestExtractEXIFDate_FileOpenError(t *testing.T) {
-	_, err := extractEXIFDate("/nonexistent/file.jpg")
-	if err == nil {
-		t.Error("extractEXIFDate() expected error for non-existent file, got nil")
-	}
-}
-
 func TestExtractVideoMetadata_FileOpenError(t *testing.T) {
 	_, _, err := extractVideoMetadata("/nonexistent/video.mp4")
 	if err == nil {
 		t.Error("extractVideoMetadata() expected error for non-existent file, got nil")
-	}
-}
-
-func TestExtractGPS_FileOpenError(t *testing.T) {
-	_, err := extractGPS("/nonexistent/file.jpg")
-	if err == nil {
-		t.Error("extractGPS() expected error for non-existent file, got nil")
 	}
 }

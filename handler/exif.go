@@ -177,28 +177,6 @@ func ExtractMetadata(ctx *executionContext, filePath string, info os.FileInfo) (
 	return metadata, nil
 }
 
-// extractEXIFDate extracts the DateTimeOriginal from a photo
-func extractEXIFDate(filePath string) (time.Time, error) {
-	f, err := os.Open(filePath)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("failed to open file: %w", err)
-	}
-	defer f.Close()
-
-	x, err := exif.Decode(f)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("failed to decode EXIF: %w", err)
-	}
-
-	// Search for DateTimeOriginal (preferred) or DateTime
-	dateTime, err := x.DateTime()
-	if err != nil {
-		return time.Time{}, fmt.Errorf("failed to get DateTime: %w", err)
-	}
-
-	return dateTime, nil
-}
-
 // videoMetadata holds what picsplit reads from an MP4/MOV file
 type videoMetadata struct {
 	creationDate   string    // QuickTime creationdate: capture time with its UTC offset
@@ -361,35 +339,6 @@ func isValidGPS(lat, lon float64) bool {
 		return false
 	}
 	return !(lat == 0 && lon == 0)
-}
-
-// extractGPS extracts GPS coordinates from EXIF
-func extractGPS(filePath string) (*GPSCoord, error) {
-	f, err := os.Open(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to open file: %w", err)
-	}
-	defer f.Close()
-
-	x, err := exif.Decode(f)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decode EXIF: %w", err)
-	}
-
-	lat, lon, err := x.LatLong()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get GPS coordinates: %w", err)
-	}
-
-	// Verify coordinates are not null (default value)
-	if lat == 0 && lon == 0 {
-		return nil, fmt.Errorf("GPS coordinates are zero")
-	}
-
-	return &GPSCoord{
-		Lat: lat,
-		Lon: lon,
-	}, nil
 }
 
 // extractEXIFAll extracts both DateTime and GPS from a single EXIF decode pass
