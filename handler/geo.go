@@ -46,32 +46,6 @@ func CalculateDistance(lat1, lon1, lat2, lon2 float64) float64 {
 	return distance
 }
 
-// CalculateCentroid calculates the centroid (geometric center) of a set of GPS coordinates
-func CalculateCentroid(coords []GPSCoord) GPSCoord {
-	if len(coords) == 0 {
-		return GPSCoord{Lat: 0, Lon: 0}
-	}
-
-	// Longitudes are averaged relative to the first one, so that a place across the
-	// 180th meridian does not average to longitude 0
-	reference := coords[0].Lon
-	var sumLat, sumOffset float64
-	for _, coord := range coords {
-		sumLat += coord.Lat
-		sumOffset += wrapLongitude(coord.Lon - reference)
-	}
-
-	return GPSCoord{
-		Lat: sumLat / float64(len(coords)),
-		Lon: wrapLongitude(reference + sumOffset/float64(len(coords))),
-	}
-}
-
-// wrapLongitude brings a longitude back into [-180, 180]
-func wrapLongitude(lon float64) float64 {
-	return math.Remainder(lon, 360)
-}
-
 // FormatLocationName formats GPS coordinates as folder name
 // Format: "48.8566N-2.3522E" or "34.0522S-118.2437W"
 func FormatLocationName(coord GPSCoord) string {

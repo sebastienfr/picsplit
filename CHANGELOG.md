@@ -54,7 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`merge --mode validate` missed conflicts between names that differ only in case**
 - **`merge` to another volume failed after its first file**: it is now refused before anything moves
 - **The same place got a new location folder on every `--gps` run**: new photos now join the existing location folder within `--gps-radius`, without geocoding it again
-- **A location was named after its mean position**, which can be a place nobody went to when photos along a road chain together, or near longitude 0 across the 180th meridian. It is now named after its most central photo
+- **Photos taken along a road chained into one location** much wider than `--gps-radius`, named after its mean position, which can be a place nobody went to, or near longitude 0 across the 180th meridian. A location is now the circle of `--gps-radius` around its most photographed place, and is named after it
 - **The BigDataCloud fallback never answered after a Nominatim timeout**: each service now has its own time
 - **Geocoding** now names communes reported as municipality, hamlet or county, asks both services for English names, sends positions rounded to about 1 km, and warns about the locations left unnamed
 - **GPS clustering is faster**: about 3 times on 14,000 iPhone photos

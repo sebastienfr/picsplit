@@ -214,23 +214,35 @@ func TestReverseGeocode_SendsRoundedPositionsInEnglishOnce(t *testing.T) {
 	}
 }
 
-func TestCalculateCentroid_AcrossTheAntimeridian(t *testing.T) {
-	got := CalculateCentroid([]GPSCoord{{Lat: -17, Lon: 179.9}, {Lat: -17, Lon: -179.9}, {Lat: -17, Lon: 179.8}})
-	if math.Abs(math.Abs(got.Lon)-179.9333) > 1e-3 {
-		t.Errorf("got longitude %f, want about 179.93", got.Lon)
-	}
-}
-
-func TestClusterByLocation_NamedAfterAPhoto(t *testing.T) {
-	// Places along a road, 10 km apart: chained in one cluster whose mean nobody visited
+func TestClusterByLocation_BoundedLocations(t *testing.T) {
+	// A road with a photo every 10 km, and a village on it where many photos were taken
+	const radius = 15000
 	var files []FileMetadata
-	for _, lon := range []float64{0, 0.13, 0.26, 0.39, 0.40, 1.5} {
-		files = append(files, FileMetadata{GPS: &GPSCoord{Lat: 45, Lon: lon}})
+	for k := range 11 {
+		files = append(files, FileMetadata{GPS: &GPSCoord{Lat: 45, Lon: float64(k) * 0.13}})
 	}
-	clusters, _ := ClusterByLocation(files, 15000)
+	for range 3 {
+		files = append(files, FileMetadata{GPS: &GPSCoord{Lat: 45, Lon: 0.65}})
+	}
+	clusters, _ := ClusterByLocation(files, radius)
 
-	if len(clusters) != 2 || clusters[0].Centroid != (GPSCoord{Lat: 45, Lon: 0.26}) {
-		t.Errorf("got %+v", clusters)
+	if len(clusters) < 3 {
+		t.Fatalf("a road should make several locations, got %d", len(clusters))
+	}
+	if clusters[0].Centroid != (GPSCoord{Lat: 45, Lon: 0.65}) || len(clusters[0].Files) != 6 {
+		t.Errorf("the village should come first with its neighbours, got %v with %d files", clusters[0].Centroid, len(clusters[0].Files))
+	}
+	total := 0
+	for _, cluster := range clusters {
+		total += len(cluster.Files)
+		for _, file := range cluster.Files {
+			if d := CalculateDistance(cluster.Centroid.Lat, cluster.Centroid.Lon, file.GPS.Lat, file.GPS.Lon); d > radius {
+				t.Errorf("a file of %v is %.0f m away", cluster.Centroid, d)
+			}
+		}
+	}
+	if total != len(files) {
+		t.Errorf("got %d files in locations, want %d", total, len(files))
 	}
 }
 

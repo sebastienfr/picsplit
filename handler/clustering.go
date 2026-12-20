@@ -1,10 +1,12 @@
 package handler
 
 import (
+	"cmp"
 	"log/slog"
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -16,8 +18,8 @@ const (
 // LocationCluster represents a cluster of files grouped by location
 type LocationCluster struct {
 	Files []FileMetadata
-	// Centroid is the position of the photo closest to the mean position: a cluster can chain
-	// places along a road, and its mean can be a place nobody went to
+	// Centroid is the position of the photo with the most photos within the radius: the center
+	// of the location, and a place where a photo was taken
 	Centroid GPSCoord
 }
 
@@ -71,17 +73,6 @@ func nearestLocationFolder(folders []locationFolder, position GPSCoord, radiusMe
 	return best, best != ""
 }
 
-// closestPosition returns the position of coords closest to target, the first one on a tie
-func closestPosition(target GPSCoord, coords []GPSCoord) GPSCoord {
-	closest, closestDistance := coords[0], math.Inf(1)
-	for _, coord := range coords {
-		if distance := CalculateDistance(target.Lat, target.Lon, coord.Lat, coord.Lon); distance < closestDistance {
-			closest, closestDistance = coord, distance
-		}
-	}
-	return closest
-}
-
 // ClusterByLocation groups files by geographic proximity (DBSCAN-like)
 // Files without GPS are returned separately
 func ClusterByLocation(files []FileMetadata, radiusMeters float64) ([]LocationCluster, []FileMetadata) {
@@ -103,56 +94,67 @@ func ClusterByLocation(files []FileMetadata, radiusMeters float64) ([]LocationCl
 		return nil, filesWithoutGPS
 	}
 
-	// DBSCAN-like clustering
-	clusters := []LocationCluster{}
-	visited := make([]bool, len(filesWithGPS))
+	// Each location is the circle of radiusMeters around its most photographed place, so that
+	// photos taken along a road make several locations instead of one that never ends
+	n := len(filesWithGPS)
+	position := func(i int) *GPSCoord { return filesWithGPS[i].GPS }
+	byLat := make([]int, n)
+	for i := range byLat {
+		byLat[i] = i
+	}
+	slices.SortStableFunc(byLat, func(a, b int) int { return cmp.Compare(position(a).Lat, position(b).Lat) })
+
 	// Files further apart in latitude alone than the radius cannot be neighbours
 	maxLatDelta := radiusMeters / degreesToRadians(earthRadiusMeters)
-
-	for i := range filesWithGPS {
-		if visited[i] {
-			continue
-		}
-
-		// Create a new cluster
-		cluster := LocationCluster{
-			Files: []FileMetadata{filesWithGPS[i]},
-		}
-		visited[i] = true
-
-		// Find all files within radius
-		queue := []int{i}
-		for len(queue) > 0 {
-			current := queue[0]
-			queue = queue[1:]
-
-			for j := range filesWithGPS {
-				if visited[j] || math.Abs(filesWithGPS[current].GPS.Lat-filesWithGPS[j].GPS.Lat) > maxLatDelta {
-					continue
-				}
-
-				distance := CalculateDistance(
-					filesWithGPS[current].GPS.Lat,
-					filesWithGPS[current].GPS.Lon,
-					filesWithGPS[j].GPS.Lat,
-					filesWithGPS[j].GPS.Lon,
-				)
-
-				if distance <= radiusMeters {
-					cluster.Files = append(cluster.Files, filesWithGPS[j])
-					visited[j] = true
-					queue = append(queue, j)
-				}
+	neighbours := func(i int, visit func(j int, distance float64)) {
+		p := position(i)
+		start, _ := slices.BinarySearchFunc(byLat, p.Lat-maxLatDelta, func(j int, lat float64) int {
+			return cmp.Compare(position(j).Lat, lat)
+		})
+		for _, j := range byLat[start:] {
+			q := position(j)
+			if q.Lat > p.Lat+maxLatDelta {
+				break
+			}
+			if distance := CalculateDistance(p.Lat, p.Lon, q.Lat, q.Lon); distance <= radiusMeters {
+				visit(j, distance)
 			}
 		}
+	}
 
-		// Calculate cluster centroid
-		coords := make([]GPSCoord, len(cluster.Files))
-		for i, file := range cluster.Files {
-			coords[i] = *file.GPS
+	// The most photographed place has the most neighbours; between equals, the closest ones
+	density := make([]int, n)
+	spread := make([]float64, n)
+	for i := range n {
+		neighbours(i, func(_ int, distance float64) {
+			density[i]++
+			spread[i] += distance
+		})
+	}
+	centers := slices.Clone(byLat)
+	slices.SortStableFunc(centers, func(a, b int) int {
+		return cmp.Or(cmp.Compare(density[b], density[a]), cmp.Compare(spread[a], spread[b]), cmp.Compare(a, b))
+	})
+
+	clusters := []LocationCluster{}
+	assigned := make([]bool, n)
+	for _, center := range centers {
+		if assigned[center] {
+			continue
 		}
-		cluster.Centroid = closestPosition(CalculateCentroid(coords), coords)
+		var members []int
+		neighbours(center, func(j int, _ float64) {
+			if !assigned[j] {
+				assigned[j] = true
+				members = append(members, j)
+			}
+		})
+		slices.Sort(members)
 
+		cluster := LocationCluster{Centroid: *position(center)}
+		for _, j := range members {
+			cluster.Files = append(cluster.Files, filesWithGPS[j])
+		}
 		clusters = append(clusters, cluster)
 	}
 

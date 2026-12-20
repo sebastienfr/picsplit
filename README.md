@@ -541,8 +541,8 @@ photos/
 ```
 
 **How locations are formed:**
-- Two photos taken less than `--gps-radius` apart share a location, and so on from photo to photo: photos taken along a road can chain into one location much wider than the radius. Lower the radius to separate places that are close together.
-- A location is named after the position of its most central photo, a place where a photo was taken.
+- A location is the circle of `--gps-radius` around its most photographed place: picsplit takes the photo with the most photos within the radius, gives it all of them, and starts again with the others. Photos taken along a road make several locations, none wider than twice the radius.
+- A location is named after the position of that photo, a place where a photo was taken.
 - A later run puts new photos within `--gps-radius` of an existing location folder into that folder, with its name.
 
 **With reverse geocoding** (v2.9.0+):
