@@ -78,7 +78,7 @@ func isMediaFolderWithContext(folderPath string, ctx *executionContext) error {
 			}
 		} else {
 			// Check if file is a media file using context
-			if !ctx.isMediaFile(entry.Name()) {
+			if !ctx.isMediaFile(entry.Name()) && !isSidecar(entry.Name()) {
 				return fmt.Errorf("folder %s contains non-media file: %s", folderPath, entry.Name())
 			}
 		}

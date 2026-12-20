@@ -13,8 +13,9 @@ import (
 // ErrDestinationExists is returned instead of replacing a file that is already at the destination
 var ErrDestinationExists = errors.New("destination already exists")
 
-// iPhone exports an edited photo as IMG_E1234 and its original edits as IMG_O1234, next to IMG_1234
-var iphoneVariantPattern = regexp.MustCompile(`^img_[eo](\d+(?:_\d+)?)$`)
+// iPhone exports an edited photo as IMG_E1234 and its edit data as IMG_O1234.AAE and IMG_A1234.DAT,
+// next to IMG_1234. Finder copies add " 1", and picsplit renames add "_1".
+var iphoneVariantPattern = regexp.MustCompile(`^img_[aeo](\d+(?:[ _]\d+)?)$`)
 
 // fileMove is a planned move of one file
 type fileMove struct {
@@ -32,7 +33,8 @@ func (m fileMove) dst() string {
 // claimed maps each planned destination to its source, so that a dry run
 // sees the same collisions as a real run.
 type movePlanner struct {
-	claimed map[string]string
+	claimed  map[string]string
+	sidecars map[string][]string // photo key → edit files not yet moved, see collectSidecars
 }
 
 func newMovePlanner() *movePlanner {

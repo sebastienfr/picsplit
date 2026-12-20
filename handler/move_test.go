@@ -65,6 +65,9 @@ func TestPhotoKey(t *testing.T) {
 		{"IMG_5822.DNG", "IMG_E5822.JPG", true},
 		{"IMG_5822.AAE", "IMG_O5822.AAE", true},
 		{"IMG_5822_1.DNG", "IMG_E5822_1.JPG", true},
+		{"IMG_3615.JPG", "IMG_A3615.DAT", true},
+		{"IMG_6163 1.JPG", "IMG_O6163 1.AAE", true},
+		{"IMG_6163.JPG", "IMG_6163 1.JPG", false},
 		{"photo.jpg", "PHOTO.NEF", true},
 		{"IMG_5822.DNG", "IMG_5823.JPG", false},
 		{"IMG_5822.DNG", "IMG_5822_1.JPG", false},
@@ -152,7 +155,7 @@ func TestSplit_NeverReplacesFiles(t *testing.T) {
 	t.Run("companions share the suffix", func(t *testing.T) {
 		dir := t.TempDir()
 		createTestFileInDir(t, dir, "mov/IMG_0001.MOV", "old")
-		for _, name := range []string{"IMG_0001.MOV", "IMG_0001.JPG", "IMG_0001.DNG"} {
+		for _, name := range []string{"IMG_0001.MOV", "IMG_0001.JPG", "IMG_0001.DNG", "IMG_0001.AAE"} {
 			path := createTestFileInDir(t, dir, name, "new "+name)
 			if err := os.Chtimes(path, day, day); err != nil {
 				t.Fatal(err)
@@ -166,6 +169,31 @@ func TestSplit_NeverReplacesFiles(t *testing.T) {
 			"mov/IMG_0001_1.MOV": "new IMG_0001.MOV",
 			"IMG_0001_1.JPG":     "new IMG_0001.JPG",
 			"raw/IMG_0001_1.DNG": "new IMG_0001.DNG",
+			"IMG_0001_1.AAE":     "new IMG_0001.AAE",
+		})
+	})
+
+	t.Run("edit files follow their photo", func(t *testing.T) {
+		dir := t.TempDir()
+		for _, name := range []string{"IMG_1.JPG", "IMG_E1.JPG", "IMG_1.MOV", "a.jpg", "b.jpg"} {
+			path := createTestFileInDir(t, dir, name, name)
+			if err := os.Chtimes(path, day, day); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, name := range []string{"IMG_1.AAE", "IMG_O1.AAE", "IMG_A1.DAT", "IMG_9.AAE"} {
+			createTestFileInDir(t, dir, name, name)
+		}
+
+		if err := Split(splitConfig(dir)); err != nil {
+			t.Fatal(err)
+		}
+		event := "2024 - 0615 - 1000/"
+		assertFiles(t, dir, map[string]string{
+			event + "IMG_1.JPG": "IMG_1.JPG", event + "IMG_E1.JPG": "IMG_E1.JPG", event + "mov/IMG_1.MOV": "IMG_1.MOV",
+			event + "a.jpg": "a.jpg", event + "b.jpg": "b.jpg",
+			event + "IMG_1.AAE": "IMG_1.AAE", event + "IMG_O1.AAE": "IMG_O1.AAE", event + "IMG_A1.DAT": "IMG_A1.DAT",
+			"IMG_9.AAE": "IMG_9.AAE",
 		})
 	})
 
@@ -250,7 +278,8 @@ func TestMerge_ConflictAnswers(t *testing.T) {
 func TestMerge_CompanionsShareTheSameFate(t *testing.T) {
 	files := map[string]string{
 		"A/IMG_1.JPG": "new", "A/raw/IMG_1.DNG": "new raw", "A/mov/IMG_1.MOV": "new video", "A/IMG_E1.JPG": "new edit",
-		"T/IMG_1.JPG": "old",
+		"A/IMG_O1.AAE": "new edit data",
+		"T/IMG_1.JPG":  "old",
 	}
 
 	t.Run("rename", func(t *testing.T) {
@@ -260,7 +289,7 @@ func TestMerge_CompanionsShareTheSameFate(t *testing.T) {
 		}
 		assertFiles(t, root, map[string]string{
 			"T/IMG_1.JPG": "old", "T/IMG_1_1.JPG": "new", "T/raw/IMG_1_1.DNG": "new raw",
-			"T/mov/IMG_1_1.MOV": "new video", "T/IMG_E1_1.JPG": "new edit",
+			"T/mov/IMG_1_1.MOV": "new video", "T/IMG_E1_1.JPG": "new edit", "T/IMG_O1_1.AAE": "new edit data",
 		})
 	})
 
@@ -377,5 +406,18 @@ func TestRemoveEmptyFolders_KeepsLateFiles(t *testing.T) {
 	assertFiles(t, root, map[string]string{"raw/late.DNG": "late"})
 	if _, err := os.Stat(filepath.Join(root, "mov")); !os.IsNotExist(err) {
 		t.Error("the empty subfolder should be removed")
+	}
+}
+
+func TestValidate_AcceptsEditFiles(t *testing.T) {
+	dir := t.TempDir()
+	createTestFileInDir(t, dir, "IMG_1.JPG", "photo")
+	createTestFileInDir(t, dir, "IMG_1.AAE", "edit")
+	createTestFileInDir(t, dir, "IMG_A1.DAT", "edit")
+
+	cfg := DefaultConfig(dir)
+	cfg.Mode = ModeValidate
+	if err := Split(cfg); err != nil {
+		t.Errorf("edit files should not be reported as errors: %v", err)
 	}
 }

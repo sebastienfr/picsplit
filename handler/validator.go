@@ -163,7 +163,7 @@ func Validate(cfg *Config) (*ValidationReport, error) {
 			report.VideoCount++
 			report.TotalBytes += info.Size()
 			isMediaFile = true
-		} else if ext != "" {
+		} else if ext != "" && !isSidecar(info.Name()) {
 			// Unknown extension
 			unknownExts[ext] = true
 		}

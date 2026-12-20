@@ -442,6 +442,7 @@ Have an idea to improve picsplit? [Open an issue](https://github.com/sebastienfr
 | **Photos** | JPG, JPEG, HEIC, HEIF, WebP, AVIF |
 | **RAW** | NEF, NRW, CR2, CRW, RW2, DNG, ARW, ORF, RAF |
 | **Videos** | MOV, AVI, MP4 |
+| **iPhone edit data** | AAE, DAT: moved next to their photo (`IMG_1234.AAE`, `IMG_O1234.AAE` and `IMG_A1234.DAT` go with `IMG_1234.JPG`), left in place when the photo is not moved |
 
 **+ Custom extensions** via `--photo-ext`, `--video-ext`, `--raw-ext` flags.
 

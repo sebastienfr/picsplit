@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Merge deleted files it had not moved** (skipped files, mistyped answers, symlinks, files added meanwhile). Only empty source folders are removed
 - **Merge emptied the folder** when source and target were the same one under two spellings (case, accents, symlinks)
 - **Merge dry run** now reports conflicts between source folders
+- **iPhone edit data (`.AAE`, `.DAT`) stayed at the root** while their photo was moved. They now follow their photo, and `merge` and `validate` accept them
 
 ---
 

@@ -95,6 +95,8 @@ func processFiles(cfg *Config, ctx *executionContext, files []FileMetadata, fold
 		}
 	}
 
+	moves = attachSidecars(ctx, moves, planner.sidecars)
+
 	for _, move := range planner.plan(moves) {
 		if err := move.execute(cfg.Mode == ModeDryRun); err != nil {
 			if cfg.ContinueOnError {
@@ -104,10 +106,55 @@ func processFiles(cfg *Config, ctx *executionContext, files []FileMetadata, fold
 			}
 			return err
 		}
-		stats.ProcessedFiles++
+		if !isSidecar(move.src) {
+			stats.ProcessedFiles++
+		}
 	}
 
 	return nil
+}
+
+// collectSidecars lists the edit files of a folder by the photo they belong to
+func collectSidecars(dir string) (map[string][]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read directory: %w", err)
+	}
+
+	sidecars := make(map[string][]string)
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && isSidecar(entry.Name()) {
+			key := photoKey(entry.Name())
+			sidecars[key] = append(sidecars[key], filepath.Join(dir, entry.Name()))
+		}
+	}
+	return sidecars, nil
+}
+
+// attachSidecars adds the edit files of the moved photos, to go next to the photo itself
+// rather than into mov/ or raw/. Edit files whose photo is not moved stay where they are.
+func attachSidecars(ctx *executionContext, moves []fileMove, sidecars map[string][]string) []fileMove {
+	if len(sidecars) == 0 {
+		return moves
+	}
+
+	photoDirs := make(map[string]string)
+	for _, move := range moves {
+		key := photoKey(move.name)
+		if _, found := photoDirs[key]; !found || (ctx.isPhoto(move.name) && !ctx.isRaw(move.name)) {
+			photoDirs[key] = move.dir
+		}
+	}
+
+	for _, indexes := range groupByPhoto(moves) {
+		key := photoKey(moves[indexes[0]].name)
+		for _, sidecar := range sidecars[key] {
+			moves = append(moves, fileMove{src: sidecar, dir: photoDirs[key], name: filepath.Base(sidecar)})
+		}
+		delete(sidecars, key)
+	}
+
+	return moves
 }
 
 // destinationFolder returns the folder a file goes to, including its mov/, raw/ or orphan/ subfolder

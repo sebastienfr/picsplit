@@ -32,6 +32,12 @@ var (
 		".raf": true,
 	}
 
+	// Edit data that iPhone exports next to a photo; they follow their photo
+	sidecarExtensions = map[string]bool{
+		".aae": true,
+		".dat": true,
+	}
+
 	defaultPhotoExtensions = map[string]bool{
 		".jpg":  true,
 		".jpeg": true,
@@ -168,6 +174,11 @@ func (ctx *executionContext) isRaw(filename string) bool {
 func (ctx *executionContext) isMediaFile(filename string) bool {
 	ext := strings.ToLower(filepath.Ext(filename))
 	return ctx.movieExtensions[ext] || ctx.rawExtensions[ext] || ctx.photoExtensions[ext]
+}
+
+// isSidecar checks if filename is edit data that belongs to a photo (case-insensitive)
+func isSidecar(filename string) bool {
+	return sidecarExtensions[strings.ToLower(filepath.Ext(filename))]
 }
 
 // photoSearchExtensions returns extensions to search for when pairing RAW files.

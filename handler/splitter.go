@@ -138,6 +138,9 @@ func splitInternal(cfg *Config) error {
 	}
 
 	planner := newMovePlanner()
+	if planner.sidecars, err = collectSidecars(cfg.BasePath); err != nil {
+		return err
+	}
 
 	var groups []fileGroup
 
