@@ -540,6 +540,11 @@ photos/
     └── 2024 - 0616 - 0900/
 ```
 
+**How locations are formed:**
+- Two photos taken less than `--gps-radius` apart share a location, and so on from photo to photo: photos taken along a road can chain into one location much wider than the radius. Lower the radius to separate places that are close together.
+- A location is named after the position of its most central photo, a place where a photo was taken.
+- A later run puts new photos within `--gps-radius` of an existing location folder into that folder, with its name.
+
 **With reverse geocoding** (v2.9.0+):
 ```bash
 picsplit --gps --gps-geocoding ./travel-photos
@@ -560,8 +565,9 @@ photos/
 
 **Note**: 
 - Reverse geocoding requires internet connection and is slower due to API rate limits (~1 request/second)
-- Uses OpenStreetMap Nominatim API (free, no API key required)
-- Falls back to coordinates if geocoding fails or times out
+- Sends the position of each location, rounded to about 1 km, to OpenStreetMap Nominatim, then to BigDataCloud when Nominatim does not answer (both free, no API key required). Locations already named by an earlier run are not sent.
+- Place names are in English, whichever service answers
+- Falls back to coordinates if geocoding fails or times out, with a warning giving the number of locations left unnamed
 - `NoLocation/` only appears when some files have GPS and others don't. If all files lack GPS, time-based folders are created at root level.
 
 **GPS with Mixed Files** (v2.9.0+):

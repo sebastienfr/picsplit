@@ -2,6 +2,10 @@ package handler
 
 import (
 	"log/slog"
+	"math"
+	"os"
+	"regexp"
+	"strconv"
 	"time"
 )
 
@@ -11,8 +15,71 @@ const (
 
 // LocationCluster represents a cluster of files grouped by location
 type LocationCluster struct {
-	Files    []FileMetadata
+	Files []FileMetadata
+	// Centroid is the position of the photo closest to the mean position: a cluster can chain
+	// places along a road, and its mean can be a place nobody went to
 	Centroid GPSCoord
+}
+
+// locationFolderPattern matches the coordinates that start a location folder: 48.8566N-2.3522E
+var locationFolderPattern = regexp.MustCompile(`^(\d+\.\d+)([NS])-(\d+\.\d+)([EW])`)
+
+// locationFolder is a location folder already in the base path
+type locationFolder struct {
+	name     string
+	position GPSCoord
+}
+
+// existingLocationFolders lists the location folders of basePath
+func existingLocationFolders(basePath string) []locationFolder {
+	entries, err := os.ReadDir(basePath)
+	if err != nil {
+		return nil
+	}
+	var folders []locationFolder
+	for _, entry := range entries {
+		m := locationFolderPattern.FindStringSubmatch(entry.Name())
+		if !entry.IsDir() || m == nil {
+			continue
+		}
+		lat, latErr := strconv.ParseFloat(m[1], 64)
+		lon, lonErr := strconv.ParseFloat(m[3], 64)
+		if latErr != nil || lonErr != nil {
+			continue
+		}
+		if m[2] == "S" {
+			lat = -lat
+		}
+		if m[4] == "W" {
+			lon = -lon
+		}
+		folders = append(folders, locationFolder{name: entry.Name(), position: GPSCoord{Lat: lat, Lon: lon}})
+	}
+	return folders
+}
+
+// nearestLocationFolder returns the folder closest to position within radius, so that a place
+// keeps its folder from one run to the next. Several clusters can share one.
+func nearestLocationFolder(folders []locationFolder, position GPSCoord, radiusMeters float64) (string, bool) {
+	best, bestDistance := "", math.Inf(1)
+	for _, folder := range folders {
+		distance := CalculateDistance(position.Lat, position.Lon, folder.position.Lat, folder.position.Lon)
+		if distance <= radiusMeters && distance < bestDistance {
+			best, bestDistance = folder.name, distance
+		}
+	}
+	return best, best != ""
+}
+
+// closestPosition returns the position of coords closest to target, the first one on a tie
+func closestPosition(target GPSCoord, coords []GPSCoord) GPSCoord {
+	closest, closestDistance := coords[0], math.Inf(1)
+	for _, coord := range coords {
+		if distance := CalculateDistance(target.Lat, target.Lon, coord.Lat, coord.Lon); distance < closestDistance {
+			closest, closestDistance = coord, distance
+		}
+	}
+	return closest
 }
 
 // ClusterByLocation groups files by geographic proximity (DBSCAN-like)
@@ -38,7 +105,9 @@ func ClusterByLocation(files []FileMetadata, radiusMeters float64) ([]LocationCl
 
 	// DBSCAN-like clustering
 	clusters := []LocationCluster{}
-	visited := make(map[int]bool)
+	visited := make([]bool, len(filesWithGPS))
+	// Files further apart in latitude alone than the radius cannot be neighbours
+	maxLatDelta := radiusMeters / degreesToRadians(earthRadiusMeters)
 
 	for i := range filesWithGPS {
 		if visited[i] {
@@ -58,7 +127,7 @@ func ClusterByLocation(files []FileMetadata, radiusMeters float64) ([]LocationCl
 			queue = queue[1:]
 
 			for j := range filesWithGPS {
-				if visited[j] {
+				if visited[j] || math.Abs(filesWithGPS[current].GPS.Lat-filesWithGPS[j].GPS.Lat) > maxLatDelta {
 					continue
 				}
 
@@ -82,7 +151,7 @@ func ClusterByLocation(files []FileMetadata, radiusMeters float64) ([]LocationCl
 		for i, file := range cluster.Files {
 			coords[i] = *file.GPS
 		}
-		cluster.Centroid = CalculateCentroid(coords)
+		cluster.Centroid = closestPosition(CalculateCentroid(coords), coords)
 
 		clusters = append(clusters, cluster)
 	}

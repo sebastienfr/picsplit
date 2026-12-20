@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -50,16 +52,24 @@ func CalculateCentroid(coords []GPSCoord) GPSCoord {
 		return GPSCoord{Lat: 0, Lon: 0}
 	}
 
-	var sumLat, sumLon float64
+	// Longitudes are averaged relative to the first one, so that a place across the
+	// 180th meridian does not average to longitude 0
+	reference := coords[0].Lon
+	var sumLat, sumOffset float64
 	for _, coord := range coords {
 		sumLat += coord.Lat
-		sumLon += coord.Lon
+		sumOffset += wrapLongitude(coord.Lon - reference)
 	}
 
 	return GPSCoord{
 		Lat: sumLat / float64(len(coords)),
-		Lon: sumLon / float64(len(coords)),
+		Lon: wrapLongitude(reference + sumOffset/float64(len(coords))),
 	}
+}
+
+// wrapLongitude brings a longitude back into [-180, 180]
+func wrapLongitude(lon float64) float64 {
+	return math.Remainder(lon, 360)
 }
 
 // FormatLocationName formats GPS coordinates as folder name
@@ -90,6 +100,8 @@ func degreesToRadians(degrees float64) float64 {
 }
 
 const (
+	geocodingLanguage     = "en" // same language from both services
+	geocodingDecimals     = 2    // positions sent rounded to about 1 km
 	geocodingTimeout      = 3 * time.Second
 	nominatimRateLimit    = 1 * time.Second // Nominatim requires max 1 req/s
 	nominatimURL          = "https://nominatim.openstreetmap.org/reverse"
@@ -109,18 +121,28 @@ type LocationInfo struct {
 }
 
 type GeocodingService struct {
-	cache             map[string]string
+	cache             map[string]string // place suffix of a folder name, by rounded position
 	cacheMutex        sync.RWMutex
 	lastNominatimCall time.Time
 	nominatimMutex    sync.Mutex
 	client            *http.Client
+	timeout           time.Duration // per request
+	rateLimit         time.Duration // between two Nominatim requests
+	unresolved        atomic.Int32
 }
 
 func NewGeocodingService() *GeocodingService {
 	return &GeocodingService{
-		cache:  make(map[string]string),
-		client: &http.Client{Timeout: geocodingTimeout},
+		cache:     make(map[string]string),
+		client:    &http.Client{},
+		timeout:   geocodingTimeout,
+		rateLimit: nominatimRateLimit,
 	}
+}
+
+// Unresolved returns the number of places that no service could name
+func (gs *GeocodingService) Unresolved() int {
+	return int(gs.unresolved.Load())
 }
 
 func (gs *GeocodingService) ReverseGeocode(lat, lon float64, useGeocoding bool) string {
@@ -131,59 +153,49 @@ func (gs *GeocodingService) ReverseGeocode(lat, lon float64, useGeocoding bool) 
 		return coords
 	}
 
-	// Check cache first
-	cacheKey := fmt.Sprintf("%.4f,%.4f", lat, lon)
-	if cached, found := gs.getCachedLocation(cacheKey); found {
-		return cached
-	}
-
-	// Try to get location info (non-blocking, with timeout)
-	ctx, cancel := context.WithTimeout(context.Background(), geocodingTimeout)
-	defer cancel()
-
-	var locationInfo *LocationInfo
-
-	// Try Nominatim first
-	if info := gs.tryNominatim(ctx, lat, lon); info != nil {
-		locationInfo = info
-	} else if info := gs.tryBigDataCloud(ctx, lat, lon); info != nil {
-		// Fallback to BigDataCloud
-		locationInfo = info
-	}
-
-	// Build folder name
-	folderName := coords
-	if locationInfo != nil && locationInfo.Country != "" {
-		if locationInfo.City != "" {
-			folderName = fmt.Sprintf("%s - %s - %s", coords, locationInfo.Country, locationInfo.City)
-		} else {
-			folderName = fmt.Sprintf("%s - %s", coords, locationInfo.Country)
+	// The services are asked about the rounded position, and the cache follows it
+	cacheKey := fmt.Sprintf("%.*f,%.*f", geocodingDecimals, lat, geocodingDecimals, lon)
+	place, found := gs.getCachedLocation(cacheKey)
+	if !found {
+		// Each service has its own time, so that the fallback still answers after a timeout
+		locationInfo := gs.tryNominatim(context.Background(), lat, lon)
+		if locationInfo == nil {
+			locationInfo = gs.tryBigDataCloud(context.Background(), lat, lon)
 		}
-		slog.Debug("reverse geocoded location",
-			"coords", coords,
-			"country", locationInfo.Country,
-			"city", locationInfo.City)
+
+		switch {
+		case locationInfo == nil:
+			gs.unresolved.Add(1)
+		case locationInfo.City != "":
+			place = fmt.Sprintf(" - %s - %s", locationInfo.Country, locationInfo.City)
+		default:
+			place = " - " + locationInfo.Country
+		}
+		if locationInfo != nil {
+			slog.Debug("reverse geocoded location", "coords", coords, "country", locationInfo.Country, "city", locationInfo.City)
+		}
+		gs.setCachedLocation(cacheKey, place)
 	}
 
-	// Sanitize and cache
-	folderName = sanitizeFolderName(folderName)
-	gs.setCachedLocation(cacheKey, folderName)
-
-	return folderName
+	return sanitizeFolderName(coords + place)
 }
 
 func (gs *GeocodingService) tryNominatim(ctx context.Context, lat, lon float64) *LocationInfo {
 	// Respect rate limit (1 req/s)
 	gs.nominatimMutex.Lock()
 	timeSinceLastCall := time.Since(gs.lastNominatimCall)
-	if timeSinceLastCall < nominatimRateLimit {
-		time.Sleep(nominatimRateLimit - timeSinceLastCall)
+	if timeSinceLastCall < gs.rateLimit {
+		time.Sleep(gs.rateLimit - timeSinceLastCall)
 	}
 	gs.lastNominatimCall = time.Now()
 	gs.nominatimMutex.Unlock()
 
-	url := fmt.Sprintf("%s?lat=%.4f&lon=%.4f&format=json&zoom=10&addressdetails=1",
-		nominatimURL, lat, lon)
+	// The time of the request starts after the wait
+	ctx, cancel := context.WithTimeout(ctx, gs.timeout)
+	defer cancel()
+
+	url := fmt.Sprintf("%s?lat=%.*f&lon=%.*f&format=json&zoom=10&addressdetails=1&accept-language=%s",
+		nominatimURL, geocodingDecimals, lat, geocodingDecimals, lon, geocodingLanguage)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -206,12 +218,14 @@ func (gs *GeocodingService) tryNominatim(ctx context.Context, lat, lon float64) 
 
 	var result struct {
 		Address struct {
-			City    string `json:"city"`
-			Town    string `json:"town"`
-			Village string `json:"village"`
-			County  string `json:"county"`
-			State   string `json:"state"`
-			Country string `json:"country"`
+			City         string `json:"city"`
+			Town         string `json:"town"`
+			Village      string `json:"village"`
+			Municipality string `json:"municipality"`
+			Hamlet       string `json:"hamlet"`
+			County       string `json:"county"`
+			State        string `json:"state"`
+			Country      string `json:"country"`
 		} `json:"address"`
 	}
 
@@ -220,14 +234,9 @@ func (gs *GeocodingService) tryNominatim(ctx context.Context, lat, lon float64) 
 		return nil
 	}
 
-	// Choose best available city name
-	city := result.Address.City
-	if city == "" {
-		city = result.Address.Town
-	}
-	if city == "" {
-		city = result.Address.Village
-	}
+	// Choose the most precise place name available
+	address := result.Address
+	city := cmp.Or(address.City, address.Town, address.Village, address.Municipality, address.Hamlet, address.County)
 
 	if result.Address.Country == "" {
 		return nil
@@ -240,8 +249,11 @@ func (gs *GeocodingService) tryNominatim(ctx context.Context, lat, lon float64) 
 }
 
 func (gs *GeocodingService) tryBigDataCloud(ctx context.Context, lat, lon float64) *LocationInfo {
-	url := fmt.Sprintf("%s?latitude=%.4f&longitude=%.4f&localityLanguage=en",
-		bigDataCloudURL, lat, lon)
+	ctx, cancel := context.WithTimeout(ctx, gs.timeout)
+	defer cancel()
+
+	url := fmt.Sprintf("%s?latitude=%.*f&longitude=%.*f&localityLanguage=%s",
+		bigDataCloudURL, geocodingDecimals, lat, geocodingDecimals, lon, geocodingLanguage)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

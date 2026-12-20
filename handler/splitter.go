@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/schollz/progressbar/v3"
 )
 
 const (
@@ -52,6 +54,34 @@ func Split(cfg *Config) error {
 	default:
 		return fmt.Errorf("unknown execution mode: %v", cfg.Mode)
 	}
+}
+
+// nameLocations names the folder of each location: the folder of an earlier run within the
+// radius, else its coordinates, followed by the place name with geocoding
+func nameLocations(cfg *Config, clusters []LocationCluster) []string {
+	existing := existingLocationFolders(cfg.BasePath)
+	geocodingSvc := NewGeocodingService()
+	var geocodingBar *progressbar.ProgressBar
+	if cfg.GPSUseGeocoding && len(clusters) > 0 {
+		geocodingBar = createProgressBar(len(clusters), "Geocoding locations", cfg.LogLevel, cfg.LogFormat)
+	}
+
+	names := make([]string, len(clusters))
+	for i, cluster := range clusters {
+		if name, found := nearestLocationFolder(existing, cluster.Centroid, cfg.GPSRadius); found {
+			names[i] = name
+		} else {
+			names[i] = geocodingSvc.ReverseGeocode(cluster.Centroid.Lat, cluster.Centroid.Lon, cfg.GPSUseGeocoding)
+		}
+		if geocodingBar != nil {
+			_ = geocodingBar.Add(1)
+		}
+	}
+
+	if n := geocodingSvc.Unresolved(); n > 0 {
+		slog.Warn("locations named by their coordinates only: the geocoding services did not answer", "count", n)
+	}
+	return names
 }
 
 // finalizeProcessing handles cleanup of empty directories and prints the processing summary.
@@ -198,30 +228,10 @@ func splitInternal(cfg *Config) (err error) {
 			"location_clusters", len(locationClusters),
 			"files_without_gps", len(filesWithoutGPS))
 
-		// Pre-geocode all locations if geocoding is enabled
-		// This shows progress and prepares location names before processing
-		locationNames := make(map[int]string)
-		geocodingSvc := NewGeocodingService()
-		if cfg.GPSUseGeocoding && len(locationClusters) > 0 {
-			geocodingBar := createProgressBar(len(locationClusters), "Geocoding locations", cfg.LogLevel, cfg.LogFormat)
+		locationNames := nameLocations(cfg, locationClusters)
 
-			for i, cluster := range locationClusters {
-				locationNames[i] = geocodingSvc.ReverseGeocode(cluster.Centroid.Lat, cluster.Centroid.Lon, cfg.GPSUseGeocoding)
-
-				if geocodingBar != nil {
-					_ = geocodingBar.Add(1)
-				}
-			}
-		}
-
-		// Now process each location cluster (geocoding already done)
 		for i, cluster := range locationClusters {
-			var locationName string
-			if cfg.GPSUseGeocoding {
-				locationName = locationNames[i]
-			} else {
-				locationName = FormatLocationName(cluster.Centroid)
-			}
+			locationName := locationNames[i]
 
 			slog.Debug("processing location cluster", "location", locationName, "files", len(cluster.Files))
 

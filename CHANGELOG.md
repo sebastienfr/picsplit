@@ -45,6 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--mode validate` failed on any folder with `.DS_Store`, PNG or other unknown files**, and suggested a flag that does not exist. Unknown files are now warnings, with the right flag; symbolic links are skipped as in a run
 - **`picsplit` without a folder sorted the current directory at once**. A run now needs an explicit folder (`.` for the current one)
 - **The Quick Start copied photos with `cp -r`**, which resets the dates used for files without metadata: it now uses `cp -Rp`
+- **The same place got a new location folder on every `--gps` run**: new photos now join the existing location folder within `--gps-radius`, without geocoding it again
+- **A location was named after its mean position**, which can be a place nobody went to when photos along a road chain together, or near longitude 0 across the 180th meridian. It is now named after its most central photo
+- **The BigDataCloud fallback never answered after a Nominatim timeout**: each service now has its own time
+- **Geocoding** now names communes reported as municipality, hamlet or county, asks both services for English names, sends positions rounded to about 1 km, and warns about the locations left unnamed
+- **GPS clustering is faster**: about 3 times on 14,000 iPhone photos
+- **Tests no longer call the geocoding services**
 - **The summary was wrong**: a run that moved its duplicates ended with "some files skipped", the RAW count (paired, orphan) never showed, the disk usage counted files that were not moved, and an error in a small group was not listed. A failed move now names its file and its cause (`[Permission] move_file: …`)
 - **Files dated by their file time are listed** in the summary, with their count per extension, and a warning when they are dated within the last 24 hours: the copy probably lost their date
 - **The orphan RAW refresh exited with 0 after a failed move**
