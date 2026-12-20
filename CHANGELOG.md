@@ -52,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A tag published binaries without running the tests**, and `make install` wrote to `/bin` when `GOPATH` was not exported
 - **`merge` refused folders holding a `.DS_Store` or an `orphan/` subfolder**: system files are now left behind and removed with their folder, and `orphan/` is merged like `mov/` and `raw/`. AppleDouble files (`._IMG_1.JPG`) are no longer moved apart from their file
 - **`merge --mode validate` missed conflicts between names that differ only in case**
-- **`merge` to another volume failed after its first file**: it is now refused before anything moves
+- **`merge` to another volume failed after its first file**: each file is now copied, written to disk, compared with the source, given its time, and only then removed from the source
 - **The same place got a new location folder on every `--gps` run**: new photos now join the existing location folder within `--gps-radius`, without geocoding it again
 - **Photos taken along a road chained into one location** much wider than `--gps-radius`, named after its mean position, which can be a place nobody went to, or near longitude 0 across the 180th meridian. A location is now the circle of `--gps-radius` around its most photographed place, and is named after it
 - **The BigDataCloud fallback never answered after a Nominatim timeout**: each service now has its own time

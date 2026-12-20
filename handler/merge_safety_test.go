@@ -1,10 +1,12 @@
 package handler
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMerge_SystemFilesAndOrphanFolder(t *testing.T) {
@@ -93,5 +95,115 @@ func TestSameVolume(t *testing.T) {
 	}
 	if same, err := sameVolume(dir, other); err != nil || same {
 		t.Errorf("%s: got %v, %v", other, same, err)
+	}
+}
+
+func TestMoveAcrossVolumes(t *testing.T) {
+	old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.Local)
+	setup := func(t *testing.T) (string, string, string) {
+		t.Helper()
+		src, target := t.TempDir(), t.TempDir()
+		path := createTestFileInDir(t, src, "IMG_1.JPG", "photo")
+		if err := os.Chmod(path, 0640); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+		return path, target, filepath.Join(target, "IMG_1.JPG")
+	}
+
+	t.Run("copies, keeps time and permissions, removes the source", func(t *testing.T) {
+		src, target, dst := setup(t)
+		if err := moveAcrossVolumes(src, dst, false); err != nil {
+			t.Fatal(err)
+		}
+		assertFiles(t, target, map[string]string{"IMG_1.JPG": "photo"})
+		info, err := os.Stat(dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.ModTime().Equal(old) || (os.PathSeparator == '/' && info.Mode().Perm() != 0640) {
+			t.Errorf("got time %v and mode %v", info.ModTime(), info.Mode())
+		}
+		if exists(src) {
+			t.Error("the source should be removed")
+		}
+	})
+
+	t.Run("never replaces a file", func(t *testing.T) {
+		src, target, dst := setup(t)
+		createTestFileInDir(t, target, "IMG_1.JPG", "other")
+		if err := moveAcrossVolumes(src, dst, false); !errors.Is(err, ErrDestinationExists) {
+			t.Errorf("got %v", err)
+		}
+		assertFiles(t, target, map[string]string{"IMG_1.JPG": "other"})
+		if !exists(src) {
+			t.Error("the source should stay")
+		}
+	})
+
+	t.Run("replaces on request", func(t *testing.T) {
+		src, target, dst := setup(t)
+		createTestFileInDir(t, target, "IMG_1.JPG", "other")
+		if err := moveAcrossVolumes(src, dst, true); err != nil {
+			t.Fatal(err)
+		}
+		assertFiles(t, target, map[string]string{"IMG_1.JPG": "photo"})
+	})
+
+	t.Run("a failed copy leaves the source and no temporary file", func(t *testing.T) {
+		src, target, dst := setup(t)
+		createTestFileInDir(t, target, "IMG_1.JPG/keep", "a folder holds the name")
+		if err := moveAcrossVolumes(src, dst, true); err == nil {
+			t.Error("putting the copy over a folder should fail")
+		}
+		if !exists(src) {
+			t.Error("the source should stay")
+		}
+		assertFiles(t, target, map[string]string{"IMG_1.JPG/keep": "a folder holds the name"})
+	})
+}
+
+func TestMerge_ToAnotherVolume(t *testing.T) {
+	saved := onSameVolume
+	onSameVolume = func(string, string) (bool, error) { return false, nil }
+	t.Cleanup(func() { onSameVolume = saved })
+
+	root := t.TempDir()
+	source, target := filepath.Join(root, "a"), filepath.Join(root, "t")
+	createTestFileInDir(t, source, "IMG_1.JPG", "new")
+	createTestFileInDir(t, source, "IMG_O1.AAE", "edit")
+	createTestFileInDir(t, source, "mov/IMG_2.MOV", "video")
+	createTestFileInDir(t, target, "IMG_1.JPG", "old")
+	logs := captureLogs(t)
+	identities := make(map[string]os.FileInfo)
+	for _, name := range []string{"IMG_1.JPG", "mov/IMG_2.MOV"} {
+		info, err := os.Stat(filepath.Join(source, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		identities[name] = info
+	}
+
+	if err := Merge(&MergeConfig{SourceFolders: []string{source}, TargetFolder: target, Mode: ModeValidate}); err != nil {
+		t.Fatal(err)
+	}
+	assertLogs(t, logs, "Target on another volume")
+
+	cfg := &MergeConfig{SourceFolders: []string{source}, TargetFolder: target, Mode: ModeRun, input: strings.NewReader("o\n")}
+	if err := Merge(cfg); err != nil {
+		t.Fatal(err)
+	}
+	assertLogs(t, logs, "each file is copied, checked")
+	assertFiles(t, target, map[string]string{"IMG_1.JPG": "new", "IMG_O1.AAE": "edit", "mov/IMG_2.MOV": "video"})
+	for name, before := range identities {
+		// A rename keeps the file itself, a copy makes a new one
+		if after, err := os.Stat(filepath.Join(target, name)); err != nil || os.SameFile(before, after) {
+			t.Errorf("%s should be a copy", name)
+		}
+	}
+	if exists(source) {
+		t.Error("the source should be removed")
 	}
 }

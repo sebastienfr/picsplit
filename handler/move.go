@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -27,6 +29,7 @@ type fileMove struct {
 	dir  string // destination folder
 	name string // file name at the destination
 	err  error  // set when no destination name could be chosen
+	copy bool   // the destination is on another volume, see moveAcrossVolumes
 }
 
 func (m fileMove) dst() string {
@@ -215,7 +218,100 @@ func (m fileMove) run(dryRun bool) error {
 	if err := os.MkdirAll(m.dir, permDirectory); err != nil {
 		return fmt.Errorf("failed to create folder %s: %w", m.dir, err)
 	}
+	if m.copy {
+		return moveAcrossVolumes(m.src, m.dst(), false)
+	}
 	return renameNoReplace(m.src, m.dst())
+}
+
+// copyTempPattern names the copy of a file before it is put in place: hidden, and not a media file
+const copyTempPattern = ".picsplit-*.tmp"
+
+// errCopyMismatch reports a copy whose content differs from its source
+var errCopyMismatch = errors.New("the copy differs from the source")
+
+// moveAcrossVolumes moves a file to another volume, where a rename cannot: it copies the file
+// next to its destination, writes it to disk, checks it against the source, gives it the time and
+// permissions of the source, puts it in place, and only then removes the source
+func moveAcrossVolumes(src, dst string, replace bool) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return fmt.Errorf("failed to move %s: %w", src, err)
+	}
+	if !replace {
+		if _, err := os.Lstat(dst); err == nil {
+			return fmt.Errorf("failed to move %s to %s: %w", src, dst, ErrDestinationExists)
+		} else if !os.IsNotExist(err) {
+			return fmt.Errorf("failed to check destination %s: %w", dst, err)
+		}
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(dst), copyTempPattern)
+	if err != nil {
+		return fmt.Errorf("failed to copy %s: %w", src, err)
+	}
+	placed := false
+	defer func() {
+		if !placed {
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+
+	srcHash, err := copyAndHash(tmp, src)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return fmt.Errorf("failed to copy %s to %s: %w", src, dst, err)
+	}
+
+	copyHash, err := sha256File(tmp.Name())
+	if err != nil {
+		return fmt.Errorf("failed to check the copy of %s: %w", src, err)
+	}
+	if copyHash != srcHash {
+		return fmt.Errorf("failed to copy %s to %s: %w", src, dst, errCopyMismatch)
+	}
+	// picsplit dates a file without metadata by its time
+	if err := os.Chmod(tmp.Name(), info.Mode().Perm()); err != nil {
+		return fmt.Errorf("failed to set the permissions of the copy of %s: %w", src, err)
+	}
+	if err := os.Chtimes(tmp.Name(), info.ModTime(), info.ModTime()); err != nil {
+		return fmt.Errorf("failed to set the time of the copy of %s: %w", src, err)
+	}
+
+	if replace {
+		err = os.Rename(tmp.Name(), dst)
+	} else {
+		err = renameNoReplace(tmp.Name(), dst)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to put the copy of %s in place: %w", src, err)
+	}
+	placed = true
+
+	if err := os.Remove(src); err != nil {
+		return fmt.Errorf("copied %s to %s but failed to remove the source: %w", src, dst, err)
+	}
+	return nil
+}
+
+// copyAndHash copies the file src to w and returns its SHA-256
+func copyAndHash(w io.Writer, src string) (string, error) {
+	f, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+
+	h := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(w, h), f); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
 // renameNoReplace moves a file but refuses to replace another one, which os.Rename does silently

@@ -220,21 +220,6 @@ func validateMergeFolders(sources []string, target string, ctx *executionContext
 		return err
 	}
 
-	// Files are moved, not copied: a move to another volume would fail halfway
-	targetVolume, err := nearestExisting(target)
-	if err != nil {
-		return err
-	}
-	for _, source := range sources {
-		same, err := sameVolume(source, targetVolume)
-		if err != nil {
-			return err
-		}
-		if !same {
-			return fmt.Errorf("source %s and target %s are on different volumes: merge moves files and cannot cross volumes, copy the source to the target volume first", source, target)
-		}
-	}
-
 	// Validate that folders contain only media files and allowed subdirectories
 	for _, source := range sources {
 		if err := isMediaFolderWithContext(source, ctx); err != nil {
@@ -446,10 +431,29 @@ func removeSystemFilesOfEmptyFolder(folder string) {
 	}
 }
 
+// onSameVolume tells whether a source and the target are on the same volume
+var onSameVolume = sameVolume
+
+// copiedToTarget reports whether the files of source must be copied to the target, on another volume
+func copiedToTarget(source, target string) (bool, error) {
+	targetVolume, err := nearestExisting(target)
+	if err != nil {
+		return false, err
+	}
+	same, err := onSameVolume(source, targetVolume)
+	if err != nil {
+		return false, err
+	}
+	return !same, nil
+}
+
 // replaceFile moves a file over the one already at its destination
 func replaceFile(move fileMove) error {
 	if err := os.MkdirAll(move.dir, permDirectory); err != nil {
 		return fmt.Errorf("failed to create folder %s: %w", move.dir, err)
+	}
+	if move.copy {
+		return moveAcrossVolumes(move.src, move.dst(), true)
 	}
 	if err := os.Rename(move.src, move.dst()); err != nil {
 		return fmt.Errorf("failed to move %s to %s: %w", move.src, move.dst(), err)
@@ -602,6 +606,13 @@ func validateMerge(cfg *MergeConfig) error {
 
 	// Process each source folder
 	for _, sourceFolder := range cfg.SourceFolders {
+		if copied, err := copiedToTarget(sourceFolder, cfg.TargetFolder); err != nil {
+			report.Errors = append(report.Errors, err)
+		} else if copied {
+			report.Warnings = append(report.Warnings, fmt.Sprintf(
+				"Target on another volume than %s: each file will be copied, checked, then removed from the source (slower than a move)", sourceFolder))
+		}
+
 		files, err := collectFilesRecursive(sourceFolder)
 		if err != nil {
 			report.Errors = append(report.Errors,
@@ -706,6 +717,14 @@ func mergeInternal(cfg *MergeConfig) error {
 
 		slog.Debug("files found in source", "count", len(files), "folder", sourceFolder)
 
+		copied, err := copiedToTarget(sourceFolder, cfg.TargetFolder)
+		if err != nil {
+			return err
+		}
+		if copied {
+			slog.Info("target on another volume: each file is copied, checked, then removed from the source", "source", sourceFolder)
+		}
+
 		moves := make([]fileMove, 0, len(files))
 		for _, file := range files {
 			relPath, err := filepath.Rel(sourceFolder, file)
@@ -716,6 +735,7 @@ func mergeInternal(cfg *MergeConfig) error {
 				src:  file,
 				dir:  filepath.Join(cfg.TargetFolder, filepath.Dir(relPath)),
 				name: filepath.Base(relPath),
+				copy: copied,
 			})
 		}
 
