@@ -19,11 +19,12 @@ type fileGroup struct {
 	files      []FileMetadata
 }
 
-// collectMediaFilesWithMetadata retrieves all media files with their EXIF/video metadata
-func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMetadata, error) {
+// collectMediaFilesWithMetadata retrieves all media files with their EXIF/video metadata,
+// and counts by extension the files left in place
+func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMetadata, map[string]int, error) {
 	entries, err := os.ReadDir(cfg.BasePath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read directory: %w", err)
+		return nil, nil, fmt.Errorf("failed to read directory: %w", err)
 	}
 
 	mediaFiles := make([]FileMetadata, 0, len(entries))
@@ -31,7 +32,7 @@ func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMe
 	skipped := make(map[string]int) // extension → files left in place
 
 	for _, entry := range entries {
-		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || isSystemFile(entry.Name()) {
 			continue
 		}
 
@@ -43,7 +44,7 @@ func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMe
 
 		if !ctx.isPhoto(info.Name()) && !ctx.isMovie(info.Name()) {
 			slog.Debug("skipping file with unknown extension", "file", info.Name())
-			if !isSidecar(info.Name()) && !isIgnoredFile(info.Name(), ignoredFiles) {
+			if !isSidecar(info.Name()) {
 				skipped[strings.ToLower(filepath.Ext(info.Name()))]++
 			}
 			continue
@@ -84,8 +85,7 @@ func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMe
 		// No global reset - this allows GPS clustering to work with mixed file sets
 	}
 
-	reportSkippedFiles(skipped)
-	return mediaFiles, nil
+	return mediaFiles, skipped, nil
 }
 
 // maxListedFiles bounds the file names listed in a warning
@@ -116,9 +116,16 @@ func reportSkippedFiles(skipped map[string]int) {
 // sortFilesByDateTime sorts files by ascending date/time (EXIF or ModTime)
 func sortFilesByDateTime(files []FileMetadata) {
 	sort.Slice(files, func(i, j int) bool {
-		// If DateTime are equal, sort by name (deterministic)
+		// Same date: the original comes before its copies ("IMG_1.JPG" before "IMG_1 (1).JPG"
+		// or "IMG_1 2.JPG"), so that duplicate detection keeps the original
 		if files[i].DateTime.Equal(files[j].DateTime) {
-			return files[i].FileInfo.Name() < files[j].FileInfo.Name()
+			nameI, nameJ := files[i].FileInfo.Name(), files[j].FileInfo.Name()
+			stemI := strings.TrimSuffix(nameI, filepath.Ext(nameI))
+			stemJ := strings.TrimSuffix(nameJ, filepath.Ext(nameJ))
+			if stemI != stemJ {
+				return stemI < stemJ
+			}
+			return nameI < nameJ
 		}
 		return files[i].DateTime.Before(files[j].DateTime)
 	})

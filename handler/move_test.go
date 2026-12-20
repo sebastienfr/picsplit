@@ -138,6 +138,13 @@ func splitConfig(dir string) *Config {
 func TestSplit_NeverReplacesFiles(t *testing.T) {
 	day := time.Date(2024, 6, 15, 10, 0, 0, 0, time.Local)
 
+	const event = "2024 - 0615 - 1000/"
+	eventConfig := func(dir string) *Config {
+		cfg := splitConfig(dir)
+		cfg.MinGroupSize = 1
+		return cfg
+	}
+
 	t.Run("second import with the same video name", func(t *testing.T) {
 		dir := t.TempDir()
 		for _, content := range []string{"phone A", "phone B"} {
@@ -145,31 +152,31 @@ func TestSplit_NeverReplacesFiles(t *testing.T) {
 			if err := os.Chtimes(path, day, day); err != nil {
 				t.Fatal(err)
 			}
-			if err := Split(splitConfig(dir)); err != nil {
+			if err := Split(eventConfig(dir)); err != nil {
 				t.Fatal(err)
 			}
 		}
-		assertFiles(t, dir, map[string]string{"mov/IMG_0001.MOV": "phone A", "mov/IMG_0001_1.MOV": "phone B"})
+		assertFiles(t, dir, map[string]string{event + "mov/IMG_0001.MOV": "phone A", event + "mov/IMG_0001_1.MOV": "phone B"})
 	})
 
 	t.Run("companions share the suffix", func(t *testing.T) {
 		dir := t.TempDir()
-		createTestFileInDir(t, dir, "mov/IMG_0001.MOV", "old")
+		createTestFileInDir(t, dir, event+"mov/IMG_0001.MOV", "old")
 		for _, name := range []string{"IMG_0001.MOV", "IMG_0001.JPG", "IMG_0001.DNG", "IMG_0001.AAE"} {
 			path := createTestFileInDir(t, dir, name, "new "+name)
 			if err := os.Chtimes(path, day, day); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if err := Split(splitConfig(dir)); err != nil {
+		if err := Split(eventConfig(dir)); err != nil {
 			t.Fatal(err)
 		}
 		assertFiles(t, dir, map[string]string{
-			"mov/IMG_0001.MOV":   "old",
-			"mov/IMG_0001_1.MOV": "new IMG_0001.MOV",
-			"IMG_0001_1.JPG":     "new IMG_0001.JPG",
-			"raw/IMG_0001_1.DNG": "new IMG_0001.DNG",
-			"IMG_0001_1.AAE":     "new IMG_0001.AAE",
+			event + "mov/IMG_0001.MOV":   "old",
+			event + "mov/IMG_0001_1.MOV": "new IMG_0001.MOV",
+			event + "IMG_0001_1.JPG":     "new IMG_0001.JPG",
+			event + "raw/IMG_0001_1.DNG": "new IMG_0001.DNG",
+			event + "IMG_0001_1.AAE":     "new IMG_0001.AAE",
 		})
 	})
 

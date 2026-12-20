@@ -117,7 +117,21 @@ func refreshOrphanRAW(cfg *Config, ctx *executionContext) error {
 		return nil
 	}
 
-	// Otherwise, scan for date-formatted subfolders
+	if err := refreshOrganizedFolders(cfg, ctx, stats); err != nil {
+		return err
+	}
+
+	// Fix stats for proper display in orphan RAW mode
+	// In this mode, we only process RAW files
+	stats.TotalFiles = stats.RawCount
+	stats.PhotoCount = 0 // We don't process photos in orphan mode
+	stats.VideoCount = 0 // We don't process videos in orphan mode
+
+	return nil
+}
+
+// refreshOrganizedFolders separates the orphan RAW files of the dated subfolders
+func refreshOrganizedFolders(cfg *Config, ctx *executionContext, stats *ProcessingStats) error {
 	entries, err := os.ReadDir(cfg.BasePath)
 	if err != nil {
 		return fmt.Errorf("failed to read directory: %w", err)
@@ -141,13 +155,6 @@ func refreshOrphanRAW(cfg *Config, ctx *executionContext) error {
 			slog.Warn("failed to process folder", "folder", subFolderName, "error", err)
 		}
 	}
-
-	// Fix stats for proper display in orphan RAW mode
-	// In this mode, we only process RAW files
-	stats.TotalFiles = stats.RawCount
-	stats.PhotoCount = 0 // We don't process photos in orphan mode
-	stats.VideoCount = 0 // We don't process videos in orphan mode
-
 	return nil
 }
 

@@ -267,7 +267,7 @@ func TestCollectMediaFiles(t *testing.T) {
 		}
 
 		cfg := &Config{BasePath: tmpDir, UseEXIF: false}
-		files, err := collectMediaFilesWithMetadata(cfg, newDefaultExecutionContext())
+		files, _, err := collectMediaFilesWithMetadata(cfg, newDefaultExecutionContext())
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -281,7 +281,7 @@ func TestCollectMediaFiles(t *testing.T) {
 		tmpDir := t.TempDir()
 
 		cfg := &Config{BasePath: tmpDir, UseEXIF: false}
-		files, err := collectMediaFilesWithMetadata(cfg, newDefaultExecutionContext())
+		files, _, err := collectMediaFilesWithMetadata(cfg, newDefaultExecutionContext())
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -299,7 +299,7 @@ func TestCollectMediaFiles(t *testing.T) {
 		createTestFile(t, tmpDir, "data.json", baseTime)
 
 		cfg := &Config{BasePath: tmpDir, UseEXIF: false}
-		files, err := collectMediaFilesWithMetadata(cfg, newDefaultExecutionContext())
+		files, _, err := collectMediaFilesWithMetadata(cfg, newDefaultExecutionContext())
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1521,7 +1521,7 @@ func TestCollectMediaFilesWithMetadata_EmptyDirectory(t *testing.T) {
 		UseEXIF:  true,
 	}
 
-	files, err := collectMediaFilesWithMetadata(cfg, newDefaultExecutionContext())
+	files, _, err := collectMediaFilesWithMetadata(cfg, newDefaultExecutionContext())
 	if err != nil {
 		t.Fatalf("collectMediaFilesWithMetadata(, newDefaultExecutionContext()) error: %v", err)
 	}
@@ -1742,7 +1742,7 @@ func TestCollectMediaFilesWithMetadata_OnlyNonMedia(t *testing.T) {
 		UseEXIF:  true,
 	}
 
-	files, err := collectMediaFilesWithMetadata(cfg, newDefaultExecutionContext())
+	files, _, err := collectMediaFilesWithMetadata(cfg, newDefaultExecutionContext())
 	if err != nil {
 		t.Fatalf("collectMediaFilesWithMetadata(, newDefaultExecutionContext()) error: %v", err)
 	}
@@ -2379,7 +2379,7 @@ func TestCollectMediaFiles_MixedExtensions(t *testing.T) {
 	}
 
 	ctx := newDefaultExecutionContext()
-	files, err := collectMediaFilesWithMetadata(cfg, ctx)
+	files, _, err := collectMediaFilesWithMetadata(cfg, ctx)
 	if err != nil {
 		t.Fatalf("collectMediaFilesWithMetadata() error: %v", err)
 	}
@@ -2761,7 +2761,7 @@ func TestProcessMediaFile_PhotoAtRoot(t *testing.T) {
 
 	ctx := newDefaultExecutionContext()
 
-	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fi}}, "", NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
+	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fi}}, "", false, NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
 	if err != nil {
 		t.Fatalf("processFiles() error: %v", err)
 	}
@@ -2790,19 +2790,13 @@ func TestProcessMediaFile_MovieAtRoot(t *testing.T) {
 
 	ctx := newDefaultExecutionContext()
 
-	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fi}}, "", NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
+	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fi}}, "", false, NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
 	if err != nil {
 		t.Fatalf("processFiles() error: %v", err)
 	}
 
-	movDir := filepath.Join(tmpDir, "mov")
-	if _, err := os.Stat(movDir); os.IsNotExist(err) {
-		t.Error("mov/ folder should be created")
-	}
-
-	if _, err := os.Stat(filepath.Join(movDir, "video.mov")); os.IsNotExist(err) {
-		t.Error("Video should be in mov/ folder")
-	}
+	// A small group stays together: no mov/ folder at the root
+	assertFiles(t, tmpDir, map[string]string{"video.mov": "test content"})
 }
 
 func TestProcessMediaFile_RAWAtRoot(t *testing.T) {
@@ -2831,19 +2825,13 @@ func TestProcessMediaFile_RAWAtRoot(t *testing.T) {
 		t.Fatalf("failed to stat JPEG file: %v", err)
 	}
 
-	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fiRAW}, {FileInfo: fiJPG}}, "", NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
+	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fiRAW}, {FileInfo: fiJPG}}, "", false, NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
 	if err != nil {
 		t.Fatalf("processFiles() RAW error: %v", err)
 	}
 
-	rawDir := filepath.Join(tmpDir, "raw")
-	if _, err := os.Stat(rawDir); os.IsNotExist(err) {
-		t.Error("raw/ folder should be created for paired RAW")
-	}
-
-	if _, err := os.Stat(filepath.Join(rawDir, "photo.nef")); os.IsNotExist(err) {
-		t.Error("RAW file should be in raw/ folder")
-	}
+	// A small group stays together: the RAW file stays next to its photo
+	assertFiles(t, tmpDir, map[string]string{"photo.nef": "test content", "photo.jpg": "test content"})
 }
 
 func TestProcessMediaFile_PhotoWithDestinationRoot(t *testing.T) {
@@ -2870,7 +2858,7 @@ func TestProcessMediaFile_PhotoWithDestinationRoot(t *testing.T) {
 
 	ctx := newDefaultExecutionContext()
 
-	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fi}}, locationRoot, NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
+	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fi}}, locationRoot, false, NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
 	if err != nil {
 		t.Fatalf("processFiles() with destination root error: %v", err)
 	}
@@ -2906,12 +2894,12 @@ func TestProcessMediaFile_MovieWithDestinationRoot(t *testing.T) {
 
 	ctx := newDefaultExecutionContext()
 
-	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fi}}, locationRoot, NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
+	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fi}}, locationRoot, false, NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
 	if err != nil {
 		t.Fatalf("processFiles() with destination root error: %v", err)
 	}
 
-	expectedPath := filepath.Join(tmpDir, locationRoot, "mov", "video.mov")
+	expectedPath := filepath.Join(tmpDir, locationRoot, "video.mov")
 	if _, err := os.Stat(expectedPath); os.IsNotExist(err) {
 		t.Errorf("Video should be at %s", expectedPath)
 	}

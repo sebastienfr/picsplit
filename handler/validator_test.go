@@ -3,6 +3,7 @@ package handler
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -203,9 +204,12 @@ func TestValidate(t *testing.T) {
 			t.Fatalf("Validate() failed: %v", err)
 		}
 
-		// Should have validation errors for unknown extensions
-		if len(report.Errors) != 3 {
-			t.Errorf("expected 3 validation errors, got %d", len(report.Errors))
+		// A run leaves unknown files in place: warnings, not errors
+		if len(report.Errors) != 0 || len(report.Warnings) != 3 {
+			t.Errorf("got %d errors and %d warnings, want 0 and 3", len(report.Errors), len(report.Warnings))
+		}
+		if !strings.Contains(report.Warnings[0], "1 .csv file(s) will be left in place; to sort them: picsplit --photo-ext csv") {
+			t.Errorf("unexpected warning %q", report.Warnings[0])
 		}
 
 		// All errors should be validation type
@@ -271,9 +275,8 @@ func TestValidate(t *testing.T) {
 			t.Errorf("expected 2 media files, got %d", report.TotalFiles)
 		}
 
-		// Should have 2 validation errors for unknown extensions
-		if len(report.Errors) != 2 {
-			t.Errorf("expected 2 validation errors, got %d", len(report.Errors))
+		if len(report.Errors) != 0 || len(report.Warnings) != 2 {
+			t.Errorf("got %d errors and %d warnings, want 0 and 2", len(report.Errors), len(report.Warnings))
 		}
 	})
 

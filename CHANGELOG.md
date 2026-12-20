@@ -36,6 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **iPhone ProRAW files were sent to `orphan/`** when only their edited version (`IMG_E1234.JPG`) existed, and paired with an unrelated photo of the same number from another event. Dry run and real run could disagree
 - **Empty GPS tags (0/0) created a `NaNN-NaNE` folder**
 - **A damaged GPS block discarded a valid capture date**
+- **A second run sorted nothing and reported success** when the folder already had dated subfolders: new or leftover files at the root were ignored. It now refreshes the orphan RAW files, then sorts the root
+- **Small groups were split up**: their RAW files and videos went to `raw/` and `mov/` at the root. They now stay next to their photos
+- **A Finder copy (`IMG_1 (1).JPG`, `IMG_1 2.JPG`) was kept as the original** with `--move-duplicates`, and the real original went to `duplicates/`
+- **macOS `._` files were taken for photos**, and stopped the run on exFAT volumes
+- **`--mode validate` failed on any folder with `.DS_Store`, PNG or other unknown files**, and suggested a flag that does not exist. Unknown files are now warnings, with the right flag; symbolic links are skipped as in a run
+- **`picsplit` without a folder sorted the current directory at once**. A run now needs an explicit folder (`.` for the current one)
+- **The Quick Start copied photos with `cp -r`**, which resets the dates used for files without metadata: it now uses `cp -Rp`
 - **iPhone edit data (`.AAE`, `.DAT`) stayed at the root** while their photo was moved. They now follow their photo, and `merge` and `validate` accept them
 
 ---

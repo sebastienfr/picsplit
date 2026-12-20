@@ -68,11 +68,12 @@ func processGroup(cfg *Config, ctx *executionContext, group fileGroup, stats *Pr
 		}
 	}
 
-	return processFiles(cfg, ctx, group.files, group.folderName, stats, detector, planner)
+	return processFiles(cfg, ctx, group.files, group.folderName, true, stats, detector, planner)
 }
 
-// processFiles moves files into folder, relative to the base path ("" for the base path itself)
-func processFiles(cfg *Config, ctx *executionContext, files []FileMetadata, folder string, stats *ProcessingStats, detector *DuplicateDetector, planner *movePlanner) error {
+// processFiles moves files into folder, relative to the base path ("" for the base path itself).
+// Without subfolders, RAW files and videos stay next to their photos instead of going to raw/ and mov/.
+func processFiles(cfg *Config, ctx *executionContext, files []FileMetadata, folder string, subfolders bool, stats *ProcessingStats, detector *DuplicateDetector, planner *movePlanner) error {
 	// A RAW file is paired when a photo of the same shot is in the same group
 	companions := make(map[string]bool)
 	for _, file := range files {
@@ -84,7 +85,10 @@ func processFiles(cfg *Config, ctx *executionContext, files []FileMetadata, fold
 	// Choose every destination before moving anything, so that dry run and real run agree
 	destinations := make([]string, len(files))
 	for i, file := range files {
-		destinations[i] = destinationFolder(cfg, ctx, file.FileInfo.Name(), folder, companions)
+		destinations[i] = filepath.Join(cfg.BasePath, folder)
+		if subfolders {
+			destinations[i] = destinationFolder(cfg, ctx, file.FileInfo.Name(), folder, companions)
+		}
 	}
 
 	moves := make([]fileMove, 0, len(files))

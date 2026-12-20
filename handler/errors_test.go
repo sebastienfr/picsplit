@@ -141,7 +141,7 @@ func TestPicsplitError_Suggestion_Validation(t *testing.T) {
 					"extension": "orf",
 				},
 			},
-			expected: "picsplit <path> --add-extension orf:raw",
+			expected: "picsplit --photo-ext orf <path> (or --video-ext, --raw-ext)",
 		},
 		{
 			name: "generic validation error",
@@ -349,7 +349,7 @@ func TestPicsplitError_RealWorldScenarios(t *testing.T) {
 				},
 			},
 			wantErr:  "[Validation] validate_extension: /photos/IMG_001.orf",
-			wantSugg: "picsplit <path> --add-extension orf:raw",
+			wantSugg: "picsplit --photo-ext orf <path> (or --video-ext, --raw-ext)",
 			wantCrit: true,
 		},
 		{

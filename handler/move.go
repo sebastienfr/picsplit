@@ -175,6 +175,10 @@ func (m fileMove) execute(dryRun bool) error {
 		slog.Warn("name already taken at destination, renaming", "file", m.src, "new_name", m.name)
 	}
 
+	if m.src == m.dst() {
+		return nil // already in place
+	}
+
 	if dryRun {
 		slog.Info("[DRY RUN] would move file", "source", m.src, "dest", m.dst())
 		return nil

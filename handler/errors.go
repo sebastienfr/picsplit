@@ -54,7 +54,7 @@ func (e *PicsplitError) Suggestion() string {
 
 	case ErrTypeValidation:
 		if ext := e.Details["extension"]; ext != "" {
-			return fmt.Sprintf("picsplit <path> --add-extension %s:raw", ext)
+			return fmt.Sprintf("picsplit --photo-ext %s <path> (or --video-ext, --raw-ext)", ext)
 		}
 		return "Check file format and configuration"
 

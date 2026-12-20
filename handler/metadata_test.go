@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -382,28 +383,21 @@ func TestCollectMediaFiles_ReportsSkippedFiles(t *testing.T) {
 		createTestFileInDir(t, dir, name, name)
 	}
 
-	var logs bytes.Buffer
-	saved := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(saved) })
-
-	files, err := collectMediaFilesWithMetadata(splitConfig(dir), newDefaultExecutionContext())
+	files, skipped, err := collectMediaFilesWithMetadata(splitConfig(dir), newDefaultExecutionContext())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(files) != 1 {
 		t.Errorf("got %d media files, want 1", len(files))
 	}
-	for _, want := range []string{"count=4", `extensions="(none): 1, .svg: 1, .txt: 2"`} {
-		if !strings.Contains(logs.String(), want) {
-			t.Errorf("log %q does not contain %s", logs.String(), want)
-		}
+	if want := map[string]int{"": 1, ".svg": 1, ".txt": 2}; !maps.Equal(skipped, want) {
+		t.Errorf("got skipped files %v, want %v", skipped, want)
 	}
 }
 
 func TestSplit_ReportsEditFilesLeftInPlace(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"IMG_1.JPG", "IMG_1.AAE", "IMG_9.AAE", "IMG_A8.DAT"} {
+	for _, name := range []string{"IMG_1.JPG", "IMG_1.AAE", "IMG_9.AAE", "IMG_A8.DAT", "notes.txt"} {
 		createTestFileInDir(t, dir, name, name)
 	}
 
@@ -417,7 +411,8 @@ func TestSplit_ReportsEditFilesLeftInPlace(t *testing.T) {
 	if err := Split(cfg); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"edit files left in place", "count=2", `files="IMG_9.AAE, IMG_A8.DAT"`} {
+	for _, want := range []string{"edit files left in place", "count=2", `files="IMG_9.AAE, IMG_A8.DAT"`,
+		"their extension is not a known photo or video", `extensions=".txt: 1"`} {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("log does not contain %s:\n%s", want, logs.String())
 		}

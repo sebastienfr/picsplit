@@ -81,17 +81,34 @@ func splitInternal(cfg *Config) error {
 		return fmt.Errorf("failed to initialize extension context: %w", err)
 	}
 
-	// Check if we're in an already organized folder
-	if cfg.SeparateOrphanRaw && isOrganizedFolder(cfg.BasePath) {
-		slog.Info("detected organized folder - running orphan refresh mode")
-		return refreshOrphanRAW(cfg, ctx)
-	}
-
 	// 1. Collect media files with metadata
-	mediaFiles, err := collectMediaFilesWithMetadata(cfg, ctx)
+	mediaFiles, skipped, err := collectMediaFilesWithMetadata(cfg, ctx)
 	if err != nil {
 		return fmt.Errorf("failed to collect media files: %w", err)
 	}
+
+	// An already sorted folder: refresh the orphan RAW files of its dated folders,
+	// then sort the files added since, if any
+	if cfg.SeparateOrphanRaw && isOrganizedFolder(cfg.BasePath) {
+		absPath, _ := filepath.Abs(cfg.BasePath)
+		if len(mediaFiles) == 0 || isDateFormattedName(filepath.Base(absPath)) {
+			slog.Info("detected organized folder - running orphan refresh mode")
+			return refreshOrphanRAW(cfg, ctx)
+		}
+		slog.Info("detected organized folder - refreshing orphan RAW files, then sorting the files at the root",
+			"files_at_root", len(mediaFiles))
+		if err := refreshOrganizedFolders(cfg, ctx, NewProcessingStats()); err != nil {
+			return err
+		}
+	}
+
+	// Files left in place are reported after the summary, where they are seen
+	planner := newMovePlanner()
+	var unownedSidecars []string
+	defer func() {
+		reportSkippedFiles(skipped)
+		reportSidecarsLeft(unownedSidecars, planner.sidecars)
+	}()
 
 	if len(mediaFiles) == 0 {
 		slog.Info("no media files found")
@@ -137,12 +154,9 @@ func splitInternal(cfg *Config) error {
 		}
 	}
 
-	planner := newMovePlanner()
-	var unownedSidecars []string
 	if planner.sidecars, unownedSidecars, err = assignSidecars(cfg.BasePath, mediaFiles); err != nil {
 		return err
 	}
-	defer func() { reportSidecarsLeft(unownedSidecars, planner.sidecars) }()
 
 	var groups []fileGroup
 
@@ -356,7 +370,7 @@ func splitInternal(cfg *Config) error {
 					"files", len(group.files))
 			}
 
-			if err := processFiles(cfg, ctx, group.files, destinationRoot, stats, detector, planner); err != nil {
+			if err := processFiles(cfg, ctx, group.files, destinationRoot, false, stats, detector, planner); err != nil {
 				return err
 			}
 

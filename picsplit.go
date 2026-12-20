@@ -632,6 +632,12 @@ func main() {
 			return err
 		}
 
+		// Moving files needs an explicit folder: a bare `picsplit` must not sort the current one
+		if mode == handler.ModeRun && c.NArg() == 0 {
+			_ = cli.ShowAppHelp(c)
+			return fmt.Errorf("a folder is required: picsplit <folder> (use . for the current folder)")
+		}
+
 		cfg := &handler.Config{
 			BasePath:          path,
 			Delta:             durationDelta,

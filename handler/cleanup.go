@@ -27,6 +27,15 @@ var ignoredFiles = []string{
 	"._.DS_Store", // macOS AppleDouble
 }
 
+// appleDoublePrefix starts the names of the files where macOS keeps the attributes of a file
+// on volumes that cannot store them (exFAT, FAT, network shares)
+const appleDoublePrefix = "._"
+
+// isSystemFile reports files that are neither media nor user content
+func isSystemFile(name string) bool {
+	return strings.HasPrefix(name, appleDoublePrefix) || isIgnoredFile(name, ignoredFiles)
+}
+
 // CleanupResult contains the cleanup results
 type CleanupResult struct {
 	RemovedDirs []string

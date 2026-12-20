@@ -107,7 +107,8 @@ See [Installation](#-installation) for detailed instructions.
 
 ```bash
 # 1. ALWAYS work on a copy of your photos!
-cp -r ~/Photos/DCIM ~/Photos/DCIM_backup
+# -p keeps the file dates, used for files without metadata
+cp -Rp ~/Photos/DCIM ~/Photos/DCIM_backup
 
 # 2. Fast validation (5s - check for issues)
 picsplit --mode validate ~/Photos/DCIM_backup
@@ -1171,7 +1172,7 @@ File moves are atomic operations. If picsplit crashes:
 - Files not yet processed remain in original location
 - No partial/corrupted files (either moved or not)
 
-Run picsplit again on the same folder - it will skip already organized files.
+Run picsplit again on the same folder: it sorts the files still at the root and leaves the dated folders as they are, apart from moving RAW files that lost their JPEG to `orphan/`. The same applies when you add new photos to a sorted folder.
 
 </details>
 

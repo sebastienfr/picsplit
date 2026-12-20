@@ -3,8 +3,10 @@ package handler
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -133,10 +135,11 @@ func Validate(cfg *Config) (*ValidationReport, error) {
 		return nil, fmt.Errorf("failed to read directory: %w", err)
 	}
 
-	var unknownExts = make(map[string]bool) // Track unknown extensions (deduplicated)
+	unknownExts := make(map[string]int) // extension → files left in place
 
 	for _, entry := range entries {
-		if entry.IsDir() {
+		// Same filter as the run, so that the announced counts match
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || isSystemFile(entry.Name()) {
 			continue
 		}
 
@@ -164,8 +167,7 @@ func Validate(cfg *Config) (*ValidationReport, error) {
 			report.TotalBytes += info.Size()
 			isMediaFile = true
 		} else if ext != "" && !isSidecar(info.Name()) {
-			// Unknown extension
-			unknownExts[ext] = true
+			unknownExts[ext]++
 		}
 
 		// Check permissions (basic read access)
@@ -173,8 +175,12 @@ func Validate(cfg *Config) (*ValidationReport, error) {
 			filePath := filepath.Join(cfg.BasePath, info.Name())
 			file, err := os.Open(filePath)
 			if err != nil {
+				errType := ErrTypeIO
+				if os.IsPermission(err) {
+					errType = ErrTypePermission
+				}
 				report.Errors = append(report.Errors, &PicsplitError{
-					Type: ErrTypePermission,
+					Type: errType,
 					Op:   "read_file",
 					Path: filePath,
 					Err:  err,
@@ -185,16 +191,14 @@ func Validate(cfg *Config) (*ValidationReport, error) {
 		}
 	}
 
-	// Report unknown extensions as validation errors
-	for ext := range unknownExts {
-		report.Errors = append(report.Errors, &PicsplitError{
-			Type: ErrTypeValidation,
-			Op:   "validate_extension",
-			Path: ext,
-			Details: map[string]string{
-				"extension": strings.TrimPrefix(ext, "."),
-			},
-		})
+	// A run leaves these files in place: worth a warning, not an error
+	for _, ext := range slices.Sorted(maps.Keys(unknownExts)) {
+		unknown := &PicsplitError{
+			Type:    ErrTypeValidation,
+			Details: map[string]string{"extension": strings.TrimPrefix(ext, ".")},
+		}
+		report.Warnings = append(report.Warnings, fmt.Sprintf("%d %s file(s) will be left in place; to sort them: %s",
+			unknownExts[ext], ext, unknown.Suggestion()))
 	}
 
 	report.TotalFiles = report.PhotoCount + report.VideoCount + report.RawCount
