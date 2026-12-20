@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Dependencies updated**: go-mp4 1.8.0, urfave/cli 2.27.7, progressbar 3.19.1
+- **Fallback date**: the earliest of the file creation and modification times, instead of the modification time alone. Import tools often reset one of them
 - **`merge --force` no longer overwrites different files**: both are kept, the source one with a suffix. Identical files are still kept once
 - **`merge` rejects misplaced options** (before `merge` or after the folders) instead of ignoring them or taking them for a folder
 - **`merge` refuses a source that is a symlink**
@@ -17,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Merge deleted files it had not moved** (skipped files, mistyped answers, symlinks, files added meanwhile). Only empty source folders are removed
 - **Merge emptied the folder** when source and target were the same one under two spellings (case, accents, symlinks)
 - **Merge dry run** now reports conflicts between source folders
+- **Video dates were never read from iPhone MOV files** (`box info not found`). The QuickTime capture date is now preferred: the movie header of an edited video holds its export time
+- **Videos were filed in UTC**, so folders could be 1-2 h early or on the previous day
+- **The "local time stored as UTC" fix for some cameras** failed for clips longer than 5 s or crossing midnight
+- **Video files were loaded in memory** to find their date: only the metadata boxes are read now
+- **HEIC and WebP dates and GPS positions were never read**, nor those of a JPEG with an XMP block first
+- **Video GPS positions were never read**: in `--gps` mode, iPhone videos went to `NoLocation/`
+- **A RAW file took the date of another photo with the same number** instead of its own. With several companions, the choice was random
+- **iPhone ProRAW files were sent to `orphan/`** when only their edited version (`IMG_E1234.JPG`) existed, and paired with an unrelated photo of the same number from another event. Dry run and real run could disagree
+- **Empty GPS tags (0/0) created a `NaNN-NaNE` folder**
+- **A damaged GPS block discarded a valid capture date**
 - **iPhone edit data (`.AAE`, `.DAT`) stayed at the root** while their photo was moved. They now follow their photo, and `merge` and `validate` accept them
 
 ---

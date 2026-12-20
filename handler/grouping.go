@@ -57,7 +57,7 @@ func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMe
 			// Mode without EXIF: use ModTime directly
 			metadata = &FileMetadata{
 				FileInfo: info,
-				DateTime: info.ModTime(),
+				DateTime: fileTime(info),
 				GPS:      nil,
 				Source:   DateSourceModTime,
 			}

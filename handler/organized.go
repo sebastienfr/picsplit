@@ -184,7 +184,7 @@ func processOrganizedFolder(cfg *Config, ctx *executionContext, stats *Processin
 		rawFilePath := filepath.Join(rawPath, rawFileName)
 
 		// Check if RAW has associated JPEG/HEIC in parent folder
-		if !isRawPaired(ctx, rawFilePath, folderPath, folderPath) {
+		if !hasCompanionIn(ctx, rawFileName, folderPath) {
 			// Orphan RAW - move to orphan/ folder
 			stats.OrphanRaw++
 

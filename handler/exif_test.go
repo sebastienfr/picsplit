@@ -107,6 +107,7 @@ func TestFindAssociatedJPEG(t *testing.T) {
 		rawFile     string
 		jpegFiles   []string
 		shouldError bool
+		preferred   string
 	}{
 		{
 			name:        "find .jpg (lowercase)",
@@ -135,8 +136,9 @@ func TestFindAssociatedJPEG(t *testing.T) {
 		{
 			name:        "prefer .jpg when multiple exist",
 			rawFile:     "PHOTO_05.DNG",
-			jpegFiles:   []string{"PHOTO_05.jpg", "PHOTO_05.jpeg"},
+			jpegFiles:   []string{"PHOTO_05.jpeg", "PHOTO_05.jpg"},
 			shouldError: false,
+			preferred:   "PHOTO_05.jpg",
 		},
 		{
 			name:        "no JPEG found",
@@ -171,20 +173,27 @@ func TestFindAssociatedJPEG(t *testing.T) {
 			}
 
 			// Execute the test
-			result, err := findAssociatedJPEG(newDefaultExecutionContext(), rawPath)
+			var result string
+			err := os.ErrNotExist
+			if companions := findCompanionPhotos(newDefaultExecutionContext(), rawPath); len(companions) > 0 {
+				result, err = companions[0], nil
+			}
+			if tt.preferred != "" && filepath.Base(result) != tt.preferred {
+				t.Errorf("findCompanionPhotos() first = %s, want %s", filepath.Base(result), tt.preferred)
+			}
 
 			if tt.shouldError {
 				if err == nil {
-					t.Errorf("findAssociatedJPEG() expected error but got none")
+					t.Errorf("findCompanionPhotos() expected error but got none")
 				}
 			} else {
 				if err != nil {
-					t.Errorf("findAssociatedJPEG() unexpected error: %v", err)
+					t.Errorf("findCompanionPhotos() unexpected error: %v", err)
 				}
 
 				// Verify that file exists
 				if _, err := os.Stat(result); err != nil {
-					t.Errorf("findAssociatedJPEG() returned non-existent file: %v", result)
+					t.Errorf("findCompanionPhotos() returned non-existent file: %v", result)
 				}
 
 				// Verify that it's a JPEG file
@@ -198,7 +207,7 @@ func TestFindAssociatedJPEG(t *testing.T) {
 					}
 				}
 				if !valid {
-					t.Errorf("findAssociatedJPEG() returned file with invalid extension: %v", ext)
+					t.Errorf("findCompanionPhotos() returned file with invalid extension: %v", ext)
 				}
 
 				// Verify that basename matches
@@ -207,7 +216,7 @@ func TestFindAssociatedJPEG(t *testing.T) {
 				resultBase := filepath.Base(result)
 				resultBase = resultBase[:len(resultBase)-len(ext)]
 				if resultBase != expectedBase {
-					t.Errorf("findAssociatedJPEG() returned file with wrong basename: got %v, want %v", resultBase, expectedBase)
+					t.Errorf("findCompanionPhotos() returned file with wrong basename: got %v, want %v", resultBase, expectedBase)
 				}
 			}
 		})
@@ -567,7 +576,7 @@ func TestExtractVideoMetadata_ValidMP4(t *testing.T) {
 	mp4Path := getTestMP4Fixture()
 
 	// Extract video metadata
-	actualTime, err := extractVideoMetadata(mp4Path)
+	actualTime, _, err := extractVideoMetadata(mp4Path)
 	if err != nil {
 		t.Fatalf("extractVideoMetadata() failed: %v", err)
 	}
@@ -587,7 +596,7 @@ func TestExtractVideoMetadata_InvalidMP4(t *testing.T) {
 		t.Fatalf("failed to create test file: %v", err)
 	}
 
-	_, err := extractVideoMetadata(testFile)
+	_, _, err := extractVideoMetadata(testFile)
 	if err == nil {
 		t.Error("extractVideoMetadata() expected error for invalid MP4, got nil")
 	}
@@ -613,7 +622,7 @@ func TestExtractVideoMetadata_NoCreationTime(t *testing.T) {
 		t.Fatalf("failed to create test file: %v", err)
 	}
 
-	_, err := extractVideoMetadata(testFile)
+	_, _, err := extractVideoMetadata(testFile)
 	if err == nil {
 		t.Error("extractVideoMetadata() expected error for MP4 without creation time, got nil")
 	}
@@ -759,7 +768,7 @@ func TestExtractEXIFDate_FileOpenError(t *testing.T) {
 }
 
 func TestExtractVideoMetadata_FileOpenError(t *testing.T) {
-	_, err := extractVideoMetadata("/nonexistent/video.mp4")
+	_, _, err := extractVideoMetadata("/nonexistent/video.mp4")
 	if err == nil {
 		t.Error("extractVideoMetadata() expected error for non-existent file, got nil")
 	}

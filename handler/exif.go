@@ -1,10 +1,16 @@
 package handler
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
+	"io"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +33,34 @@ const (
 const (
 	minValidYear  = 1990
 	maxFutureDays = 1 // tolerance for clock skew
+
+	// QuickTime metadata written by iPhones and most recent cameras
+	quickTimeCreationDateKey = "com.apple.quicktime.creationdate"
+	quickTimeLocationKey     = "com.apple.quicktime.location.ISO6709"
+	quickTimeDateLayout      = "2006-01-02T15:04:05-0700"
+	quickTimeDataHeaderSize  = 16 // size, "data", type and locale before the value
+
+	// Some cameras store local time in the UTC movie header: tolerance when comparing it with the file time
+	localAsUTCTolerance = 5 * time.Second
+
+	// HEIC, AVIF and WebP keep their EXIF block near the start of the file
+	maxEXIFSearchBytes = 4 << 20
+)
+
+var (
+	// EXIF blocks start with "Exif\0\0" (JPEG, HEIC) or follow a RIFF "EXIF" chunk header (WebP)
+	exifBlockPrefix = []byte("Exif\x00\x00")
+	webpEXIFChunk   = []byte("EXIF")
+	tiffHeaders     = [][]byte{[]byte("II*\x00"), []byte("MM\x00*")}
+
+	// ISO 6709 in decimal degrees, as written by iPhones: +48.8566+002.3522+035.000/
+	iso6709Pattern = regexp.MustCompile(`^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)`)
+
+	// iPhone names the edited version of IMG_1234 as IMG_E1234
+	iphoneNamePattern = regexp.MustCompile(`(?i)^(IMG_)(\d.*)$`)
+
+	// Preferred companions of a RAW file when looking for its date
+	preferredPhotoExtensions = []string{".jpg", ".jpeg", ".heic", ".heif"}
 )
 
 const (
@@ -66,23 +100,30 @@ type FileMetadata struct {
 func ExtractMetadata(ctx *executionContext, filePath string, info os.FileInfo) (*FileMetadata, error) {
 	metadata := &FileMetadata{
 		FileInfo: info,
-		DateTime: info.ModTime(),
+		DateTime: fileTime(info),
 		GPS:      nil,
 		Source:   DateSourceModTime,
 	}
 
 	// Determine file type using context
 	if ctx.isPhoto(info.Name()) {
-		// For RAW files, search for associated JPG
-		if ctx.isRaw(info.Name()) {
-			jpegPath, err := findAssociatedJPEG(ctx, filePath)
-			if err == nil {
-				filePath = jpegPath
-				slog.Debug("using associated JPEG for RAW file", "jpeg", jpegPath, "raw", info.Name())
+		dateTime, gps, err := extractEXIFAll(filePath)
+
+		// goexif cannot decode every RAW format: use the photo of the same shot instead
+		if ctx.isRaw(info.Name()) && (err != nil || !isValidDateTime(dateTime)) {
+			for _, companion := range findCompanionPhotos(ctx, filePath) {
+				companionDate, companionGPS, companionErr := extractEXIFAll(companion)
+				if gps == nil {
+					gps = companionGPS
+				}
+				if companionErr == nil && isValidDateTime(companionDate) {
+					dateTime, err = companionDate, nil
+					slog.Debug("using companion photo date for RAW file", "photo", companion, "raw", info.Name())
+					break
+				}
 			}
 		}
 
-		dateTime, gps, err := extractEXIFAll(filePath)
 		if err == nil && isValidDateTime(dateTime) {
 			metadata.DateTime = dateTime
 			metadata.Source = DateSourceEXIF
@@ -96,13 +137,17 @@ func ExtractMetadata(ctx *executionContext, filePath string, info os.FileInfo) (
 		}
 	} else if ctx.isMovie(info.Name()) {
 		// Extract video metadata
-		dateTime, err := extractVideoMetadata(filePath)
+		dateTime, gps, err := extractVideoMetadata(filePath)
 		if err == nil && isValidDateTime(dateTime) {
 			metadata.DateTime = dateTime
 			metadata.Source = DateSourceVideoMeta
 			slog.Debug("extracted video metadata", "file", info.Name(), "date", dateTime.Format(time.RFC3339))
 		} else {
 			slog.Debug("failed to extract video metadata", "file", info.Name(), "error", err)
+		}
+		if gps != nil {
+			metadata.GPS = gps
+			slog.Debug("extracted GPS coordinates", "file", info.Name(), "lat", gps.Lat, "lon", gps.Lon)
 		}
 	}
 
@@ -131,110 +176,168 @@ func extractEXIFDate(filePath string) (time.Time, error) {
 	return dateTime, nil
 }
 
-// extractVideoMetadata extracts creation date from MP4/MOV video
-func extractVideoMetadata(filePath string) (time.Time, error) {
-	f, err := os.Open(filePath)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("failed to open video: %w", err)
-	}
-	defer f.Close()
+// videoMetadata holds what picsplit reads from an MP4/MOV file
+type videoMetadata struct {
+	creationDate   string    // QuickTime creationdate: capture time with its UTC offset
+	location       string    // QuickTime ISO 6709 location
+	movieCreation  time.Time // movie header creation time, UTC per the specification
+	movieDuration  time.Duration
+	hasMovieHeader bool
+}
 
-	// Get file ModTime for comparison
-	fileInfo, err := f.Stat()
-	if err != nil {
-		return time.Time{}, fmt.Errorf("failed to stat video: %w", err)
-	}
-	modTime := fileInfo.ModTime()
+// readVideoMetadata reads the movie header and the QuickTime metadata keys.
+// Only these few boxes are read: the media data is skipped, never loaded.
+func readVideoMetadata(r io.ReadSeeker) (videoMetadata, error) {
+	var md videoMetadata
+	var keys []string
 
-	var foundTime *time.Time
+	_, err := mp4.ReadBoxStructure(r, func(h *mp4.ReadHandle) (interface{}, error) {
+		boxType := h.BoxInfo.Type
+		depth := len(h.Path)
 
-	// Parse MP4 file
-	_, err = mp4.ReadBoxStructure(f, func(h *mp4.ReadHandle) (interface{}, error) {
-		// Expand container boxes (moov, trak, etc.) to read their children
-		if h.BoxInfo.Type == mp4.BoxTypeMoov() || h.BoxInfo.Type == mp4.BoxTypeTrak() {
-			// Expand to read child boxes
+		switch {
+		case boxType == mp4.BoxTypeMoov() && depth == 1,
+			boxType == mp4.BoxTypeMeta() && depth == 2,
+			boxType == mp4.BoxTypeIlst() && depth == 3:
 			return h.Expand()
-		}
 
-		// Search for mvhd box (movie header) which contains creation_time
-		box, _, err := h.ReadPayload()
-		if err != nil {
-			return nil, err
-		}
-
-		// If it's a mvhd box
-		if mvhd, ok := box.(*mp4.Mvhd); ok {
-			// Convert MP4 timestamp (seconds since 1904-01-01) to time.Time
-			// MP4 spec: timestamps should be UTC
-			mp4Epoch := time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC)
-			creationTimestamp := mvhd.GetCreationTime()
-			// Safe conversion with overflow check
-			if creationTimestamp > uint64(1<<63-1) {
-				return nil, fmt.Errorf("creation time overflow")
+		case boxType == mp4.BoxTypeMvhd() && depth == 2:
+			box, _, err := h.ReadPayload()
+			if err != nil {
+				return nil, err
 			}
-			creationTimeUTC := mp4Epoch.Add(time.Duration(int64(creationTimestamp)) * time.Second)
-
-			// Some cameras (Nikon, etc.) incorrectly store local time in the UTC field
-			// Detect this by comparing wall clock times (HH:MM:SS) between MP4 UTC and ModTime local
-			// If they match, camera stored local time as UTC (common bug)
-			mp4Hour, mp4Min, mp4Sec := creationTimeUTC.Clock()
-			modHour, modMin, modSec := modTime.Clock()
-
-			// Calculate absolute differences
-			hourDiff := mp4Hour - modHour
-			if hourDiff < 0 {
-				hourDiff = -hourDiff
+			mvhd := box.(*mp4.Mvhd)
+			md.movieCreation = mp4Epoch.Add(time.Duration(mvhd.GetCreationTime()) * time.Second)
+			if mvhd.Timescale > 0 {
+				md.movieDuration = time.Duration(float64(mvhd.GetDuration()) / float64(mvhd.Timescale) * float64(time.Second))
 			}
-			minDiff := mp4Min - modMin
-			if minDiff < 0 {
-				minDiff = -minDiff
-			}
-			secDiff := mp4Sec - modSec
-			if secDiff < 0 {
-				secDiff = -secDiff
-			}
-			wallClockDiffSeconds := hourDiff*3600 + minDiff*60 + secDiff
+			md.hasMovieHeader = true
 
-			// If wall clock times are within 5 seconds, camera stored local as UTC
-			var creationTime time.Time
-			if wallClockDiffSeconds < 5 {
-				// Camera stored local time as UTC, reinterpret by changing timezone
-				// The time 21:45:03Z should be interpreted as 21:45:03 Local (not converted)
-				year, month, day := creationTimeUTC.Date()
-				hour, min, sec := creationTimeUTC.Clock()
-				creationTime = time.Date(year, month, day, hour, min, sec, 0, time.Local)
-
-				slog.Debug("MP4 timestamp appears to be local time (stored as UTC)",
-					"file", filepath.Base(filePath),
-					"mp4_utc_clock", fmt.Sprintf("%02d:%02d:%02d", mp4Hour, mp4Min, mp4Sec),
-					"mod_local_clock", fmt.Sprintf("%02d:%02d:%02d", modHour, modMin, modSec),
-					"corrected_time", creationTime,
-					"wall_diff_sec", wallClockDiffSeconds)
-			} else {
-				// Proper UTC timestamp, keep as is
-				slog.Debug("MP4 timestamp is proper UTC",
-					"file", filepath.Base(filePath),
-					"mp4_utc_clock", fmt.Sprintf("%02d:%02d:%02d", mp4Hour, mp4Min, mp4Sec),
-					"mod_local_clock", fmt.Sprintf("%02d:%02d:%02d", modHour, modMin, modSec),
-					"wall_diff_sec", wallClockDiffSeconds)
-				creationTime = creationTimeUTC
+		case boxType == mp4.BoxTypeKeys() && depth == 3:
+			box, _, err := h.ReadPayload()
+			if err != nil {
+				return nil, err
+			}
+			for _, entry := range box.(*mp4.Keys).Entries {
+				keys = append(keys, string(entry.KeyValue))
 			}
 
-			foundTime = &creationTime
+		case depth == 4 && h.Path[2] == mp4.BoxTypeIlst():
+			// Items are numbered after their key: the first key is item 1
+			index := int(binary.BigEndian.Uint32(boxType[:]))
+			if index < 1 || index > len(keys) {
+				return nil, nil
+			}
+			var data bytes.Buffer
+			if _, err := h.ReadData(&data); err != nil {
+				return nil, err
+			}
+			if data.Len() <= quickTimeDataHeaderSize {
+				return nil, nil
+			}
+			value := string(data.Bytes()[quickTimeDataHeaderSize:])
+			switch keys[index-1] {
+			case quickTimeCreationDateKey:
+				md.creationDate = value
+			case quickTimeLocationKey:
+				md.location = value
+			}
 		}
 
 		return nil, nil
 	})
 
+	return md, err
+}
+
+var mp4Epoch = time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// extractVideoMetadata extracts the capture date and GPS position of an MP4/MOV video.
+// Dates are capture wall clock in the local time zone, like goexif gives for photos.
+func extractVideoMetadata(filePath string) (time.Time, *GPSCoord, error) {
+	f, err := os.Open(filePath)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("failed to parse MP4: %w", err)
+		return time.Time{}, nil, fmt.Errorf("failed to open video: %w", err)
+	}
+	defer f.Close()
+
+	fileInfo, err := f.Stat()
+	if err != nil {
+		return time.Time{}, nil, fmt.Errorf("failed to stat video: %w", err)
 	}
 
-	if foundTime == nil {
-		return time.Time{}, fmt.Errorf("no creation time found in video metadata")
+	// A damaged box after the useful ones must not discard what was already read
+	md, walkErr := readVideoMetadata(f)
+	gps := parseISO6709(md.location)
+
+	// The movie header of an edited iPhone video holds the export time: prefer the capture date
+	if captured, err := time.Parse(quickTimeDateLayout, strings.TrimSpace(md.creationDate)); err == nil {
+		return wallClock(captured), gps, nil
 	}
 
-	return *foundTime, nil
+	if md.hasMovieHeader {
+		return movieHeaderTime(md, fileInfo, filePath), gps, nil
+	}
+
+	if walkErr != nil {
+		return time.Time{}, gps, fmt.Errorf("failed to parse MP4: %w", walkErr)
+	}
+	return time.Time{}, gps, fmt.Errorf("no creation time found in video metadata")
+}
+
+// movieHeaderTime interprets the movie header creation time, which should be UTC
+// but is local time on some cameras (Nikon and others), and the export time of edited videos
+func movieHeaderTime(md videoMetadata, info os.FileInfo, filePath string) time.Time {
+	asUTC := md.movieCreation
+	asLocal := wallClock(asUTC)
+	modTime := info.ModTime()
+
+	// The file is written while recording: its time lies between the start and the end of the clip
+	fits := func(start time.Time) bool {
+		elapsed := modTime.Sub(start)
+		return elapsed >= -localAsUTCTolerance && elapsed <= md.movieDuration+localAsUTCTolerance
+	}
+
+	if fits(asLocal) && !fits(asUTC) {
+		slog.Debug("MP4 timestamp appears to be local time (stored as UTC)",
+			"file", filepath.Base(filePath), "corrected_time", asLocal)
+		return asLocal
+	}
+
+	// A file cannot exist before its recording started: the header holds a later export time
+	if created := fileTime(info); created.Before(asUTC.Add(-localAsUTCTolerance)) {
+		slog.Debug("movie header later than the file, using the file time",
+			"file", filepath.Base(filePath), "header_time", asUTC.Local(), "file_time", created)
+		return created
+	}
+	return asUTC.Local()
+}
+
+// wallClock keeps the clock time of t but places it in the local time zone
+func wallClock(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), 0, time.Local)
+}
+
+// parseISO6709 reads the position of a QuickTime location, or returns nil
+func parseISO6709(location string) *GPSCoord {
+	match := iso6709Pattern.FindStringSubmatch(location)
+	if match == nil {
+		return nil
+	}
+	lat, latErr := strconv.ParseFloat(match[1], 64)
+	lon, lonErr := strconv.ParseFloat(match[2], 64)
+	if latErr != nil || lonErr != nil || !isValidGPS(lat, lon) {
+		return nil
+	}
+	return &GPSCoord{Lat: lat, Lon: lon}
+}
+
+// isValidGPS rejects missing positions: NaN (0/0 rationals), out of range, or 0,0
+func isValidGPS(lat, lon float64) bool {
+	if math.IsNaN(lat) || math.IsNaN(lon) || math.Abs(lat) > 90 || math.Abs(lon) > 180 {
+		return false
+	}
+	return !(lat == 0 && lon == 0)
 }
 
 // extractGPS extracts GPS coordinates from EXIF
@@ -274,7 +377,7 @@ func extractEXIFAll(filePath string) (time.Time, *GPSCoord, error) {
 	}
 	defer f.Close()
 
-	x, err := exif.Decode(f)
+	x, err := decodeEXIF(f)
 	if err != nil {
 		return time.Time{}, nil, fmt.Errorf("failed to decode EXIF: %w", err)
 	}
@@ -283,7 +386,7 @@ func extractEXIFAll(filePath string) (time.Time, *GPSCoord, error) {
 
 	var gps *GPSCoord
 	lat, lon, gpsErr := x.LatLong()
-	if gpsErr == nil && !(lat == 0 && lon == 0) {
+	if gpsErr == nil && isValidGPS(lat, lon) {
 		gps = &GPSCoord{Lat: lat, Lon: lon}
 	}
 
@@ -306,20 +409,90 @@ func isValidDateTime(t time.Time) bool {
 	return !t.After(maxFuture)
 }
 
-// findAssociatedJPEG finds the corresponding JPEG or HEIC file for a RAW file
-// Ex: PHOTO_01.NEF → PHOTO_01.JPG, PHOTO_01.jpeg, PHOTO_01.heic, or PHOTO_01.HEIC
-func findAssociatedJPEG(ctx *executionContext, rawPath string) (string, error) {
-	dir := filepath.Dir(rawPath)
-	baseName := strings.TrimSuffix(filepath.Base(rawPath), filepath.Ext(rawPath))
-
-	photoExtensions := ctx.photoSearchExtensions()
-
-	for _, ext := range photoExtensions {
-		photoPath := filepath.Join(dir, baseName+ext)
-		if _, err := os.Stat(photoPath); err == nil {
-			return photoPath, nil
-		}
+// decodeEXIF decodes the EXIF of a photo. goexif reads JPEG and TIFF-based files;
+// for HEIC, AVIF, WebP, or a JPEG with another block first, the EXIF block is searched in the file.
+func decodeEXIF(f *os.File) (*exif.Exif, error) {
+	x, err := exif.Decode(f)
+	if isUsableEXIF(x, err) {
+		return x, nil
 	}
 
-	return "", fmt.Errorf("no associated JPEG/HEIC found for %s", filepath.Base(rawPath))
+	if _, seekErr := f.Seek(0, io.SeekStart); seekErr != nil {
+		return nil, err
+	}
+	head, readErr := io.ReadAll(io.LimitReader(f, maxEXIFSearchBytes))
+	if readErr != nil {
+		return nil, err
+	}
+
+	for _, block := range exifBlocks(head) {
+		if x, blockErr := exif.Decode(bytes.NewReader(block)); isUsableEXIF(x, blockErr) {
+			return x, nil
+		}
+	}
+	return nil, err
+}
+
+// exifBlocks returns the candidate EXIF blocks of a file, each starting with a TIFF header
+func exifBlocks(head []byte) [][]byte {
+	var blocks [][]byte
+	markers := []struct {
+		marker []byte
+		skip   int // bytes between the marker and the TIFF header
+	}{
+		{exifBlockPrefix, len(exifBlockPrefix)},
+		{webpEXIFChunk, len(webpEXIFChunk) + 4}, // followed by the chunk size
+	}
+
+	for _, m := range markers {
+		for offset := 0; ; {
+			found := bytes.Index(head[offset:], m.marker)
+			if found < 0 {
+				break
+			}
+			start := offset + found + m.skip
+			offset += found + len(m.marker)
+			if start < len(head) && hasTIFFHeader(head[start:]) {
+				blocks = append(blocks, head[start:])
+			}
+		}
+	}
+	return blocks
+}
+
+// isUsableEXIF accepts EXIF decoded with a non-critical error, such as a damaged GPS block
+func isUsableEXIF(x *exif.Exif, err error) bool {
+	return x != nil && (err == nil || !exif.IsCriticalError(err))
+}
+
+func hasTIFFHeader(b []byte) bool {
+	for _, header := range tiffHeaders {
+		if bytes.HasPrefix(b, header) {
+			return true
+		}
+	}
+	return false
+}
+
+// findCompanionPhotos lists the photos of the same shot as a RAW file, most likely first:
+// PHOTO_01.NEF → PHOTO_01.jpg, PHOTO_01.HEIC… and for iPhone IMG_1234.DNG → IMG_E1234.JPG
+func findCompanionPhotos(ctx *executionContext, rawPath string) []string {
+	dir := filepath.Dir(rawPath)
+	stem := strings.TrimSuffix(filepath.Base(rawPath), filepath.Ext(rawPath))
+
+	stems := []string{stem}
+	if match := iphoneNamePattern.FindStringSubmatch(stem); match != nil {
+		stems = append(stems, match[1]+"E"+match[2])
+	}
+
+	var companions []string
+	for _, candidateStem := range stems {
+		for _, ext := range ctx.photoSearchExtensions() {
+			candidate := filepath.Join(dir, candidateStem+ext)
+			if _, err := os.Stat(candidate); err == nil {
+				companions = append(companions, candidate)
+			}
+		}
+	}
+	return companions
 }

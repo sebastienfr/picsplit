@@ -3,6 +3,8 @@ package handler
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"unicode"
 )
@@ -181,13 +183,26 @@ func isSidecar(filename string) bool {
 	return sidecarExtensions[strings.ToLower(filepath.Ext(filename))]
 }
 
-// photoSearchExtensions returns extensions to search for when pairing RAW files.
-// Returns both lowercase and uppercase variants for case-sensitive filesystems.
+// photoSearchExtensions returns extensions to search for when pairing RAW files, in a fixed
+// order (JPEG and HEIC first). It returns lowercase and uppercase variants for case-sensitive filesystems.
 func (ctx *executionContext) photoSearchExtensions() []string {
-	result := make([]string, 0, len(ctx.photoExtensions)*2)
+	ordered := make([]string, 0, len(ctx.photoExtensions))
+	for _, ext := range preferredPhotoExtensions {
+		if ctx.photoExtensions[ext] {
+			ordered = append(ordered, ext)
+		}
+	}
+	others := make([]string, 0, len(ctx.photoExtensions))
 	for ext := range ctx.photoExtensions {
-		result = append(result, ext)
-		result = append(result, strings.ToUpper(ext))
+		if !slices.Contains(preferredPhotoExtensions, ext) {
+			others = append(others, ext)
+		}
+	}
+	sort.Strings(others)
+
+	result := make([]string, 0, len(ctx.photoExtensions)*2)
+	for _, ext := range append(ordered, others...) {
+		result = append(result, ext, strings.ToUpper(ext))
 	}
 	return result
 }

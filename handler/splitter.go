@@ -138,7 +138,7 @@ func splitInternal(cfg *Config) error {
 	}
 
 	planner := newMovePlanner()
-	if planner.sidecars, err = collectSidecars(cfg.BasePath); err != nil {
+	if planner.sidecars, err = assignSidecars(cfg.BasePath, mediaFiles); err != nil {
 		return err
 	}
 

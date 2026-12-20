@@ -1756,7 +1756,7 @@ func TestCollectMediaFilesWithMetadata_OnlyNonMedia(t *testing.T) {
 // Tests for Orphan RAW Separation (v2.6.0)
 // ========================================
 
-func TestIsRawPaired(t *testing.T) {
+func TestHasCompanionIn(t *testing.T) {
 	t.Run("RAW paired with JPEG same folder", func(t *testing.T) {
 		tmpDir := t.TempDir()
 
@@ -1764,8 +1764,7 @@ func TestIsRawPaired(t *testing.T) {
 		createTestFile(t, tmpDir, "PHOTO_01.NEF", time.Now())
 		createTestFile(t, tmpDir, "PHOTO_01.JPG", time.Now())
 
-		rawPath := filepath.Join(tmpDir, "PHOTO_01.NEF")
-		if !isRawPaired(newDefaultExecutionContext(), rawPath, tmpDir, "") {
+		if !hasCompanionIn(newDefaultExecutionContext(), "PHOTO_01.NEF", tmpDir) {
 			t.Error("RAW should be paired with JPEG in same folder")
 		}
 	})
@@ -1777,8 +1776,7 @@ func TestIsRawPaired(t *testing.T) {
 		createTestFile(t, tmpDir, "IMG_1234.DNG", time.Now())
 		createTestFile(t, tmpDir, "IMG_1234.HEIC", time.Now())
 
-		rawPath := filepath.Join(tmpDir, "IMG_1234.DNG")
-		if !isRawPaired(newDefaultExecutionContext(), rawPath, tmpDir, "") {
+		if !hasCompanionIn(newDefaultExecutionContext(), "IMG_1234.DNG", tmpDir) {
 			t.Error("RAW should be paired with HEIC")
 		}
 	})
@@ -1789,8 +1787,7 @@ func TestIsRawPaired(t *testing.T) {
 		// Create RAW without pair
 		createTestFile(t, tmpDir, "PHOTO_02.NEF", time.Now())
 
-		rawPath := filepath.Join(tmpDir, "PHOTO_02.NEF")
-		if isRawPaired(newDefaultExecutionContext(), rawPath, tmpDir, "") {
+		if hasCompanionIn(newDefaultExecutionContext(), "PHOTO_02.NEF", tmpDir) {
 			t.Error("RAW should be orphan (no JPEG/HEIC)")
 		}
 	})
@@ -1802,30 +1799,22 @@ func TestIsRawPaired(t *testing.T) {
 		createTestFile(t, tmpDir, "PHOTO_03.CR2", time.Now())
 		createTestFile(t, tmpDir, "PHOTO_03.jpeg", time.Now())
 
-		rawPath := filepath.Join(tmpDir, "PHOTO_03.CR2")
-		if !isRawPaired(newDefaultExecutionContext(), rawPath, tmpDir, "") {
+		if !hasCompanionIn(newDefaultExecutionContext(), "PHOTO_03.CR2", tmpDir) {
 			t.Error("RAW should be paired with .jpeg (case insensitive)")
 		}
 	})
 
-	t.Run("RAW paired with JPEG already moved to destination", func(t *testing.T) {
+	t.Run("iPhone edited version only", func(t *testing.T) {
 		tmpDir := t.TempDir()
+		createTestFile(t, tmpDir, "IMG_5822.DNG", time.Now())
+		createTestFile(t, tmpDir, "IMG_E5822.JPG", time.Now())
+		createTestFile(t, tmpDir, "IMG_58220.JPG", time.Now())
 
-		// Create destination folder
-		destFolder := filepath.Join(tmpDir, "2024 - 0701 - 1400")
-		if err := os.Mkdir(destFolder, 0755); err != nil {
-			t.Fatal(err)
+		if !hasCompanionIn(newDefaultExecutionContext(), "IMG_5822.DNG", tmpDir) {
+			t.Error("RAW should be paired with its edited version")
 		}
-
-		// JPEG already moved to destination
-		createTestFile(t, destFolder, "PHOTO_04.JPG", time.Now())
-
-		// RAW still in source
-		createTestFile(t, tmpDir, "PHOTO_04.NEF", time.Now())
-
-		rawPath := filepath.Join(tmpDir, "PHOTO_04.NEF")
-		if !isRawPaired(newDefaultExecutionContext(), rawPath, tmpDir, destFolder) {
-			t.Error("RAW should be paired with JPEG in destination folder")
+		if hasCompanionIn(newDefaultExecutionContext(), "IMG_5821.DNG", tmpDir) {
+			t.Error("RAW should not be paired with another number")
 		}
 	})
 }
@@ -2837,7 +2826,12 @@ func TestProcessMediaFile_RAWAtRoot(t *testing.T) {
 
 	ctx := newDefaultExecutionContext()
 
-	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fiRAW}}, "", NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
+	fiJPG, err := os.Stat(filepath.Join(tmpDir, "photo.jpg"))
+	if err != nil {
+		t.Fatalf("failed to stat JPEG file: %v", err)
+	}
+
+	err = processFiles(cfg, ctx, []FileMetadata{{FileInfo: fiRAW}, {FileInfo: fiJPG}}, "", NewProcessingStats(), NewDuplicateDetector(false), newMovePlanner())
 	if err != nil {
 		t.Fatalf("processFiles() RAW error: %v", err)
 	}

@@ -70,7 +70,7 @@ picsplit moves files on your filesystem. While extensively tested, you should NE
 
 - 🗂️ **Smart Organization**  
   Automatically separates RAW files and videos into dedicated subfolders  
-  *NEW in v2.6.0:* Orphan RAW files (without JPEG/HEIC) go to `orphan/` folder for easy cleanup
+  *NEW in v2.6.0:* Orphan RAW files (without JPEG/HEIC) go to `orphan/` folder, to review before cleanup
 
 - 🌍 **Multi-Format Support**  
   JPG, HEIC, WebP, AVIF, NEF, CR2, DNG, ARW, MOV, MP4, and more
@@ -243,14 +243,16 @@ photoshoot/
     ├── raw/               # Good RAW files (with JPEG)
     │   ├── PHOTO_01.NEF
     │   └── PHOTO_02.NEF
-    └── orphan/            # Bad RAW files (without JPEG)
-        ├── PHOTO_03.NEF   # Delete this ❌
-        └── PHOTO_04.NEF   # Delete this ❌
+    └── orphan/            # RAW files without JPEG/HEIC
+        ├── PHOTO_03.NEF   # Discarded during culling? Review before deleting
+        └── PHOTO_04.NEF
 ```
 
-**Benefit**: Easily identify and delete unwanted RAW files without risking good ones.
+**Benefit**: Easily review the RAW files whose JPEG you deleted.
 
-**Supported pairs**: JPEG (`.jpg`, `.jpeg`) and HEIC (`.heic` - iPhone ProRAW+HEIC workflow)
+⚠️ **Review before deleting**: a RAW file can be the only version of a photo. An iPhone in ProRAW mode, for example, records a DNG alone. Check `orphan/` before deleting anything.
+
+**Supported pairs**: JPEG (`.jpg`, `.jpeg`) and HEIC (`.heic`), including the iPhone edited version (`IMG_E1234.JPG` for `IMG_1234.DNG`). The photo must belong to the same event as its RAW file.
 
 **Disable feature:**
 ```bash
@@ -430,10 +432,12 @@ Have an idea to improve picsplit? [Open an issue](https://github.com/sebastienfr
 
 ### Metadata Priority
 
-1. **Photos**: EXIF `DateTimeOriginal` field
-2. **RAW files**: Paired with associated JPEG (e.g., `.NEF` → `.JPG`)
-3. **Videos**: MP4/MOV `creation_time` metadata
-4. **Fallback**: File modification time (`ModTime`)
+1. **Photos**: EXIF `DateTimeOriginal` field, also read from HEIC and WebP
+2. **RAW files**: Their own EXIF, or else the associated JPEG/HEIC (e.g., `.NEF` → `.JPG`, `IMG_1234.DNG` → `IMG_E1234.JPG`)
+3. **Videos**: QuickTime capture date (`com.apple.quicktime.creationdate`, written by iPhones), or else the MP4/MOV `creation_time`
+4. **Fallback**: The earliest of the file creation and modification times (creation time on macOS and Windows)
+
+Dates are the clock time at the place of capture, for photos and videos alike: a photo and a video taken abroad a few minutes apart stay in the same event.
 
 ### Supported Formats
 
@@ -551,7 +555,7 @@ photos/
 picsplit intelligently handles files with and without GPS metadata:
 - **Photos with GPS**: Organized by location + time
 - **Photos without GPS** (screenshots, edited photos): Grouped in `NoLocation/` by time
-- **Videos**: Usually lack GPS, grouped by time with photos from same period
+- **Videos**: iPhone videos carry their position (`com.apple.quicktime.location.ISO6709`). Other videos usually lack GPS and are grouped by time with photos from the same period
 
 **Example**: iPhone backup (200 photos with GPS, 50 screenshots without GPS)
 ```bash

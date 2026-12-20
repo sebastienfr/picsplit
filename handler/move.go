@@ -34,7 +34,7 @@ func (m fileMove) dst() string {
 // sees the same collisions as a real run.
 type movePlanner struct {
 	claimed  map[string]string
-	sidecars map[string][]string // photo key → edit files not yet moved, see collectSidecars
+	sidecars map[string][]string // media file name → its edit files not yet moved, see assignSidecars
 }
 
 func newMovePlanner() *movePlanner {
