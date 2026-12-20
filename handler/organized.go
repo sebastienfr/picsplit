@@ -110,24 +110,13 @@ func refreshOrphanRAW(cfg *Config, ctx *executionContext) (err error) {
 		if err := processOrganizedFolder(cfg, ctx, stats, cfg.BasePath, folderName); err != nil {
 			return err
 		}
-		// Fix stats before returning
-		stats.TotalFiles = stats.RawCount
-		stats.PhotoCount = 0
-		stats.VideoCount = 0
-		return nil
-	}
-
-	if err := refreshOrganizedFolders(cfg, ctx, stats); err != nil {
+	} else if err := refreshOrganizedFolders(cfg, ctx, stats); err != nil {
 		return err
 	}
 
-	// Fix stats for proper display in orphan RAW mode
-	// In this mode, we only process RAW files
+	// Only RAW files are processed in this mode
 	stats.TotalFiles = stats.RawCount
-	stats.PhotoCount = 0 // We don't process photos in orphan mode
-	stats.VideoCount = 0 // We don't process videos in orphan mode
-
-	return nil
+	return stats.result()
 }
 
 // refreshOrganizedFolders separates the orphan RAW files of the dated subfolders
@@ -153,6 +142,7 @@ func refreshOrganizedFolders(cfg *Config, ctx *executionContext, stats *Processi
 		folderPath := filepath.Join(cfg.BasePath, subFolderName)
 		if err := processOrganizedFolder(cfg, ctx, stats, folderPath, subFolderName); err != nil {
 			slog.Warn("failed to process folder", "folder", subFolderName, "error", err)
+			stats.AddError(&PicsplitError{Type: ErrTypeIO, Op: "refresh_folder", Path: folderPath, Err: err})
 		}
 	}
 	return nil
@@ -193,18 +183,13 @@ func processOrganizedFolder(cfg *Config, ctx *executionContext, stats *Processin
 		// Check if RAW has associated JPEG/HEIC in parent folder
 		if !hasCompanionIn(ctx, rawFileName, folderPath) {
 			// Orphan RAW - move to orphan/ folder
-			stats.OrphanRaw++
-
 			toOrphan := []fileMove{{src: rawFilePath, dir: filepath.Join(folderPath, orphanFolderName), name: rawFileName}}
 			if err := planner.plan(toOrphan)[0].execute(cfg.Mode == ModeDryRun); err != nil {
-				stats.AddError(&PicsplitError{
-					Type: ErrTypeIO,
-					Op:   "move_orphan",
-					Path: rawFilePath,
-					Err:  err,
-				})
+				stats.AddError(err)
 				slog.Error("failed to move orphan RAW", "file", rawFileName, "error", err)
 				stats.ProcessedFiles-- // Decrement on error
+			} else {
+				stats.OrphanRaw++
 			}
 		} else {
 			// Paired RAW - keep in raw/

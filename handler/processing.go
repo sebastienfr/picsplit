@@ -55,7 +55,7 @@ func handleDuplicate(cfg *Config, ctx *executionContext, detector *DuplicateDete
 		} else {
 			slog.Info("moved duplicate", "file", fileName, "to", duplicatesFolderName+"/", "original", filepath.Base(original))
 		}
-		stats.DuplicatesSkipped++
+		stats.DuplicatesMoved++
 		return true, nil
 	}
 
@@ -112,11 +112,13 @@ func processFiles(cfg *Config, ctx *executionContext, group fileGroup, subfolder
 	}
 
 	moves := make([]fileMove, 0, len(files))
+	sizes := make(map[string]int64, len(files))
 	for i, file := range files {
 		fileName := file.FileInfo.Name()
 		filePath := file.sourcePath(cfg.BasePath)
 		if ctx.isPhoto(fileName) || ctx.isMovie(fileName) {
 			moves = append(moves, fileMove{src: filePath, dir: destinations[i], name: fileName})
+			sizes[filePath] = file.FileInfo.Size()
 		}
 	}
 
@@ -131,8 +133,16 @@ func processFiles(cfg *Config, ctx *executionContext, group fileGroup, subfolder
 			}
 			return err
 		}
-		if !isSidecar(move.src) {
-			stats.ProcessedFiles++
+		if isSidecar(move.src) {
+			continue
+		}
+		stats.ProcessedFiles++
+		stats.TotalBytes += sizes[move.src]
+		switch filepath.Base(move.dir) {
+		case rawFolderName:
+			stats.PairedRaw++
+		case orphanFolderName:
+			stats.OrphanRaw++
 		}
 	}
 

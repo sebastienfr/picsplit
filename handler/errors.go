@@ -1,9 +1,12 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // ErrorType represents the error category
@@ -61,10 +64,10 @@ func (e *PicsplitError) Suggestion() string {
 	case ErrTypeIO:
 		if e.Err != nil {
 			errMsg := e.Err.Error()
-			if strings.Contains(errMsg, "disk full") || strings.Contains(errMsg, "no space") {
+			if errors.Is(e.Err, syscall.ENOSPC) || strings.Contains(errMsg, "disk full") || strings.Contains(errMsg, "no space") {
 				return "Free up disk space and retry"
 			}
-			if strings.Contains(errMsg, "no such file") {
+			if errors.Is(e.Err, fs.ErrNotExist) || strings.Contains(errMsg, "no such file") {
 				return "Check that source path exists"
 			}
 		}

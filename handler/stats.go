@@ -1,11 +1,18 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
+
+// recentCopyWindow: files dated by a file time this recent probably lost their date in a copy
+const recentCopyWindow = 24 * time.Hour
 
 // ProcessingStats holds statistics collected during file processing
 type ProcessingStats struct {
@@ -35,13 +42,16 @@ type ProcessingStats struct {
 	// Duplicates (v2.8.0+)
 	DuplicatesDetected map[string]string // Map of detected duplicates (duplicate path -> original path)
 	DuplicatesSkipped  int               // Number of duplicates skipped
+	DuplicatesMoved    int               // Number of duplicates moved to duplicates/
 
 	// MinGroupSize (v2.9.0+)
 	SmallGroupsCount int // Number of groups below MinGroupSize threshold
 	RootFilesCount   int // Number of files left at root (from small groups)
 
 	// Issues
-	ModTimeFallbackCount int // Files that fell back to ModTime
+	ModTimeFallbackCount int      // Files that fell back to ModTime
+	ModTimeFallbackFiles []string // Their paths, relative to the base path
+	ModTimeRecentCount   int      // Those dated within recentCopyWindow before the run
 	Errors               []*PicsplitError
 }
 
@@ -64,9 +74,7 @@ func (s *ProcessingStats) AddError(err error) {
 	}
 
 	var perr *PicsplitError
-	if pErr, ok := err.(*PicsplitError); ok {
-		perr = pErr
-	} else {
+	if !errors.As(err, &perr) {
 		// Wrap generic errors as PicsplitError
 		perr = &PicsplitError{
 			Type: ErrTypeIO,
@@ -76,6 +84,25 @@ func (s *ProcessingStats) AddError(err error) {
 	}
 
 	s.Errors = append(s.Errors, perr)
+}
+
+// handledFiles counts the files moved or set aside as duplicates
+func (s *ProcessingStats) handledFiles() int {
+	return s.ProcessedFiles + s.DuplicatesSkipped + s.DuplicatesMoved
+}
+
+// result returns an error when the run met critical errors
+func (s *ProcessingStats) result() error {
+	critical := 0
+	for _, err := range s.Errors {
+		if err.IsCritical() {
+			critical++
+		}
+	}
+	if critical > 0 {
+		return fmt.Errorf("processing completed with %d critical error(s)", critical)
+	}
+	return nil
 }
 
 // HasCriticalErrors returns true if any critical errors were encountered
@@ -111,7 +138,7 @@ func (s *ProcessingStats) SuccessRate() float64 {
 	if s.TotalFiles == 0 {
 		return 0
 	}
-	return float64(s.ProcessedFiles) / float64(s.TotalFiles) * 100
+	return float64(s.handledFiles()) / float64(s.TotalFiles) * 100
 }
 
 // FormatBytes converts bytes to human-readable format (GB, MB, KB)
@@ -237,22 +264,32 @@ func (s *ProcessingStats) PrintSummary(dryRun bool) {
 		slog.Info("")
 		slog.Warn("files used ModTime fallback",
 			"count", s.ModTimeFallbackCount,
-			"reason", "EXIF metadata unavailable or corrupted")
+			"reason", "no date in their metadata, or a format whose metadata is not read",
+			"by_extension", countByExtension(s.ModTimeFallbackFiles),
+			"files", listFirst(s.ModTimeFallbackFiles))
+		if s.ModTimeRecentCount > 0 {
+			slog.Warn("some of them are dated within the last 24 hours: the copy probably lost their original date",
+				"count", s.ModTimeRecentCount)
+		}
 	}
 
 	// Duplicates summary
-	if len(s.DuplicatesDetected) > 0 || s.DuplicatesSkipped > 0 {
+	if len(s.DuplicatesDetected) > 0 || s.DuplicatesSkipped > 0 || s.DuplicatesMoved > 0 {
 		slog.Info("")
-		if s.DuplicatesSkipped > 0 {
-			slog.Info("duplicates skipped",
-				"count", s.DuplicatesSkipped)
+		if s.DuplicatesSkipped > 0 || s.DuplicatesMoved > 0 {
+			if s.DuplicatesMoved > 0 {
+				slog.Info("duplicates moved to "+duplicatesFolderName+"/", "count", s.DuplicatesMoved)
+			}
+			if s.DuplicatesSkipped > 0 {
+				slog.Info("duplicates skipped", "count", s.DuplicatesSkipped)
+			}
 			// Show first 10 duplicates
 			count := 0
 			for dup, original := range s.DuplicatesDetected {
 				if count >= 10 {
 					break
 				}
-				slog.Info("skipped duplicate",
+				slog.Info("duplicate",
 					"file", filepath.Base(dup),
 					"original", filepath.Base(original))
 				count++
@@ -315,13 +352,34 @@ func (s *ProcessingStats) PrintSummary(dryRun bool) {
 	if len(criticalErrors) > 0 {
 		slog.Error("⚠ Operation completed with errors",
 			"total_errors", len(criticalErrors),
-			"files_failed", len(criticalErrors))
+			"files_not_moved", s.TotalFiles-s.handledFiles())
 	} else if dryRun {
 		slog.Info("DRY RUN completed - no files were actually moved")
-	} else if s.ProcessedFiles == s.TotalFiles {
+	} else if s.handledFiles() == s.TotalFiles {
 		slog.Info("✓ Operation completed successfully")
 	} else {
 		slog.Warn("⚠ Operation completed with some files skipped",
-			"skipped", s.TotalFiles-s.ProcessedFiles)
+			"skipped", s.TotalFiles-s.handledFiles())
 	}
+}
+
+// countByExtension formats the number of files per extension: "JPG=2, MOV=1"
+func countByExtension(files []string) string {
+	counts := make(map[string]int)
+	for _, file := range files {
+		counts[strings.ToUpper(strings.TrimPrefix(filepath.Ext(file), "."))]++
+	}
+	parts := make([]string, 0, len(counts))
+	for _, ext := range slices.Sorted(maps.Keys(counts)) {
+		parts = append(parts, fmt.Sprintf("%s=%d", ext, counts[ext]))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// listFirst joins the first maxListedFiles names, then the number of the others
+func listFirst(files []string) string {
+	if len(files) <= maxListedFiles {
+		return strings.Join(files, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(files[:maxListedFiles], ", "), len(files)-maxListedFiles)
 }

@@ -3,12 +3,16 @@ package handler
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 )
+
+// opMoveFile is the operation of the errors of a move
+const opMoveFile = "move_file"
 
 // ErrDestinationExists is returned instead of replacing a file that is already at the destination
 var ErrDestinationExists = errors.New("destination already exists")
@@ -178,6 +182,17 @@ func nameWithSuffix(fileName string, suffix int) string {
 
 // execute performs a planned move, or only logs it in dry-run mode
 func (m fileMove) execute(dryRun bool) error {
+	if err := m.run(dryRun); err != nil {
+		errType := ErrTypeIO
+		if errors.Is(err, fs.ErrPermission) {
+			errType = ErrTypePermission
+		}
+		return &PicsplitError{Type: errType, Op: opMoveFile, Path: m.src, Err: err}
+	}
+	return nil
+}
+
+func (m fileMove) run(dryRun bool) error {
 	if m.err != nil {
 		return m.err
 	}

@@ -148,14 +148,8 @@ func collectMediaFilesWithMetadata(cfg *Config, ctx *executionContext) ([]FileMe
 		}
 	}
 
-	// Selective fallback: files without EXIF use ModTime, others keep their extracted metadata
-	// GPS coordinates are preserved even when DateTime falls back to ModTime
 	if cfg.UseEXIF && exifFailCount > 0 {
-		slog.Warn("files used ModTime fallback",
-			"count", exifFailCount,
-			"reason", "EXIF metadata unavailable or corrupted")
-		// Each file keeps its individually extracted metadata (DateTime and GPS)
-		// No global reset - this allows GPS clustering to work with mixed file sets
+		slog.Debug("files used ModTime fallback, listed in the summary", "count", exifFailCount)
 	}
 
 	return mediaFiles, skipped, nil

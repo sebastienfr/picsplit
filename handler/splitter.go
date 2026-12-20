@@ -142,13 +142,14 @@ func splitInternal(cfg *Config) (err error) {
 			stats.VideoCount++
 		}
 
-		// Track ModTime fallback
-		if mf.Source == DateSourceModTime {
+		// Track ModTime fallback, unless EXIF is turned off
+		if cfg.UseEXIF && mf.Source == DateSourceModTime {
 			stats.ModTimeFallbackCount++
+			stats.ModTimeFallbackFiles = append(stats.ModTimeFallbackFiles, relativeTo(cfg.BasePath, mf.sourcePath(cfg.BasePath)))
+			if mf.DateTime.After(stats.StartTime.Add(-recentCopyWindow)) {
+				stats.ModTimeRecentCount++
+			}
 		}
-
-		// Track total bytes
-		stats.TotalBytes += mf.FileInfo.Size()
 
 		// Add to size pre-filtering (duplicates optimization)
 		if cfg.DetectDuplicates {
@@ -333,14 +334,7 @@ func splitInternal(cfg *Config) (err error) {
 		}
 
 		if err := processGroup(cfg, ctx, group, stats, planner); err != nil {
-			// Track error at group level
-			stats.AddError(&PicsplitError{
-				Type:    ErrTypeIO,
-				Op:      "process_group",
-				Path:    group.folderName,
-				Err:     err,
-				Details: map[string]string{"file_count": fmt.Sprintf("%d", len(group.files))},
-			})
+			stats.AddError(err)
 
 			if !cfg.ContinueOnError {
 				slog.Error("failed to process group, stopping", "folder", group.folderName, "error", err)
@@ -380,6 +374,8 @@ func splitInternal(cfg *Config) (err error) {
 			}
 
 			if err := processFiles(cfg, ctx, fileGroup{folderName: destinationRoot, files: group.files}, false, stats, planner); err != nil {
+				stats.AddError(err)
+				slog.Error("failed to process files, stopping", "error", err)
 				return err
 			}
 
@@ -390,10 +386,5 @@ func splitInternal(cfg *Config) (err error) {
 		}
 	}
 
-	// Return error if critical errors occurred
-	if stats.HasCriticalErrors() {
-		return fmt.Errorf("processing completed with %d critical error(s)", len(stats.Errors))
-	}
-
-	return nil
+	return stats.result()
 }
