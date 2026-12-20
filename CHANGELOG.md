@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Subfolders are sorted**, as the README already claimed: one run sorts `2025/`, `2026/` or `100APPLE/` into dated folders at the top level. Hidden folders, application libraries and folders already sorted are left alone. `--mode validate` counts the same files
 
 ### Changed
+- **The summary no longer shows a throughput**: a move on one disk copies nothing, so the figure meant nothing. It now shows the size of the files sorted
 - **Go 1.27** is required, and golangci-lint v2 replaces staticcheck in the CI
 - **Dependencies updated**: go-mp4 1.8.0, urfave/cli 2.27.7, progressbar 3.19.1
 - **Fallback date**: the earliest of the file creation and modification times, instead of the modification time alone. Import tools often reset one of them

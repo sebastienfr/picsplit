@@ -123,16 +123,6 @@ func (s *ProcessingStats) Duration() time.Duration {
 	return s.EndTime.Sub(s.StartTime)
 }
 
-// Throughput returns the processing speed in MB/s
-func (s *ProcessingStats) Throughput() float64 {
-	seconds := s.Duration().Seconds()
-	if seconds == 0 {
-		return 0
-	}
-	megabytes := float64(s.TotalBytes) / 1024 / 1024
-	return megabytes / seconds
-}
-
 // SuccessRate returns the percentage of successfully processed files
 func (s *ProcessingStats) SuccessRate() float64 {
 	if s.TotalFiles == 0 {
@@ -214,11 +204,9 @@ func (s *ProcessingStats) PrintSummary(dryRun bool) {
 			"orphan", s.OrphanRaw)
 	}
 
-	// Disk usage
+	// Size of the files moved; no throughput, since a move on one disk copies nothing
 	if s.TotalBytes > 0 {
-		slog.Info("disk usage",
-			"total", FormatBytes(s.TotalBytes),
-			"throughput", fmt.Sprintf("%.1f MB/s", s.Throughput()))
+		slog.Info("data sorted", "total", FormatBytes(s.TotalBytes))
 	}
 
 	// Separate critical errors from warnings

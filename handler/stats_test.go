@@ -44,60 +44,6 @@ func TestProcessingStats_Duration(t *testing.T) {
 	}
 }
 
-func TestProcessingStats_Throughput(t *testing.T) {
-	tests := []struct {
-		name       string
-		totalBytes int64
-		duration   time.Duration
-		want       float64
-		tolerance  float64
-	}{
-		{
-			name:       "100 MB in 10 seconds",
-			totalBytes: 100 * 1024 * 1024,
-			duration:   10 * time.Second,
-			want:       10.0, // 100MB / 10s = 10 MB/s
-			tolerance:  0.1,
-		},
-		{
-			name:       "1 GB in 1 minute",
-			totalBytes: 1024 * 1024 * 1024,
-			duration:   60 * time.Second,
-			want:       17.066667, // ~17 MB/s
-			tolerance:  0.1,
-		},
-		{
-			name:       "zero duration",
-			totalBytes: 100 * 1024 * 1024,
-			duration:   0,
-			want:       0,
-			tolerance:  0,
-		},
-		{
-			name:       "zero bytes",
-			totalBytes: 0,
-			duration:   10 * time.Second,
-			want:       0,
-			tolerance:  0,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			now := time.Now()
-			stats := &ProcessingStats{
-				StartTime:  now,
-				EndTime:    now.Add(tt.duration),
-				TotalBytes: tt.totalBytes,
-			}
-			throughput := stats.Throughput()
-			if !floatEquals(throughput, tt.want, tt.tolerance) {
-				t.Errorf("Throughput() = %.6f, want %.6f (±%.6f)", throughput, tt.want, tt.tolerance)
-			}
-		})
-	}
-}
-
 func TestProcessingStats_SuccessRate(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -220,11 +166,6 @@ func TestProcessingStats_Integration(t *testing.T) {
 	duration := stats.Duration()
 	if duration < 10*time.Millisecond {
 		t.Errorf("Duration() = %v, want >= 10ms", duration)
-	}
-
-	throughput := stats.Throughput()
-	if throughput <= 0 {
-		t.Errorf("Throughput() = %v, want > 0", throughput)
 	}
 
 	successRate := stats.SuccessRate()

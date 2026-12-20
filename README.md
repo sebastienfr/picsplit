@@ -345,7 +345,7 @@ picsplit continuously evolves with new features based on user feedback.
   Shows completion percentage with automatic TTY detection
 
 - ✅ **Enhanced summary with metrics** ([#10](https://github.com/sebastienfr/picsplit/issues/10))  
-  Detailed metrics (duration, throughput, stats by type, errors/warnings)
+  Detailed metrics (duration, size of the files sorted, stats by type, errors/warnings)
 
 - ✅ **Typed errors with context** ([#11](https://github.com/sebastienfr/picsplit/issues/11))  
   Structured error messages with automatic correction suggestions
@@ -360,7 +360,7 @@ File breakdown:
   - Videos: 165 (13.3%)
   - RAW: 100 (8.0%)
 Groups created: 12
-Disk usage: 24.5 GB moved, 158.0 MB/s throughput
+Data sorted: 24.5 GB
 
 ❌ Critical errors (3):
   [Permission] read_file: /photos/IMG_001.jpg
