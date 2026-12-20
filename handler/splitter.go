@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -265,12 +266,11 @@ func splitInternal(cfg *Config) error {
 			}
 		}
 	} else {
-		// Classic time-based mode (backward compatible)
-		// 2. Sort chronologically
-		sortFilesByDateTime(mediaFiles)
-
-		// 3. Group by gaps
-		groups = groupFilesByGaps(mediaFiles, cfg.Delta)
+		// Classic time-based mode: files of an event already sorted join its folder
+		existing := existingEventFiles(cfg, ctx, mediaFiles)
+		timeline := append(slices.Clone(mediaFiles), existing...)
+		sortFilesByDateTime(timeline)
+		groups = joinExistingEvents(groupFilesByGaps(timeline, cfg.Delta))
 	}
 
 	slog.Info("event groups detected",
@@ -283,7 +283,7 @@ func splitInternal(cfg *Config) error {
 	smallGroups := make([]fileGroup, 0)
 
 	for _, group := range groups {
-		if len(group.files) >= cfg.MinGroupSize {
+		if len(group.files) >= cfg.MinGroupSize || len(group.existing) > 0 {
 			largeGroups = append(largeGroups, group)
 		} else {
 			smallGroups = append(smallGroups, group)
@@ -370,7 +370,7 @@ func splitInternal(cfg *Config) error {
 					"files", len(group.files))
 			}
 
-			if err := processFiles(cfg, ctx, group.files, destinationRoot, false, stats, detector, planner); err != nil {
+			if err := processFiles(cfg, ctx, fileGroup{folderName: destinationRoot, files: group.files}, false, stats, detector, planner); err != nil {
 				return err
 			}
 

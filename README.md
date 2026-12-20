@@ -1174,6 +1174,8 @@ File moves are atomic operations. If picsplit crashes:
 
 Run picsplit again on the same folder: it sorts the files still at the root and leaves the dated folders as they are, apart from moving RAW files that lost their JPEG to `orphan/`. The same applies when you add new photos to a sorted folder.
 
+Files that belong to an event already sorted join its folder, even when they are fewer than `--min-group-size`: within `--delta` of a photo or video in that folder whose date comes from its metadata. This applies to the time-based layout; with `--gps`, new files get folders of their own.
+
 </details>
 
 <details>

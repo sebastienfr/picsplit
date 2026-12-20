@@ -97,6 +97,8 @@ type FileMetadata struct {
 	DateTime time.Time
 	GPS      *GPSCoord
 	Source   DateSource
+
+	existingFolder string // dated folder holding the file when it is already sorted
 }
 
 // ExtractMetadata extracts all metadata from a file (date and GPS if available)

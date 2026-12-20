@@ -134,3 +134,61 @@ func TestValidate_SkipsSymlinksLikeTheRun(t *testing.T) {
 		t.Errorf("got %d photos and errors %v, want 1 photo and no error", report.PhotoCount, report.Errors)
 	}
 }
+
+func TestSplit_JoinsAnExistingEvent(t *testing.T) {
+	june := time.Date(2024, 6, 15, 10, 0, 0, 0, time.Local)
+	const event = "2024 - 0615 - 1000/"
+
+	// sortedEvent creates an event folder whose photos carry their capture date
+	sortedEvent := func(t *testing.T) string {
+		dir := t.TempDir()
+		for name, date := range map[string]time.Time{"IMG_1.JPG": june, "IMG_2.JPG": june.Add(20 * time.Minute)} {
+			createTestFileInDir(t, dir, event+name, string(createMinimalEXIFData(date)))
+		}
+		return dir
+	}
+
+	t.Run("the rest of an interrupted event joins its folder", func(t *testing.T) {
+		dir := sortedEvent(t)
+		createFilesAt(t, dir, june.Add(40*time.Minute), "IMG_3.JPG")
+		createFilesAt(t, dir, june.Add(20*time.Minute), "IMG_2.DNG")
+		createFilesAt(t, dir, june.Add(-10*time.Minute), "IMG_0.JPG")
+
+		if err := Split(splitConfig(dir)); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{event + "IMG_0.JPG", event + "IMG_3.JPG", event + "raw/IMG_2.DNG"} {
+			if _, err := os.Stat(filepath.Join(dir, path)); err != nil {
+				t.Errorf("%s: %v", path, err)
+			}
+		}
+	})
+
+	t.Run("a later event gets its own folder", func(t *testing.T) {
+		dir := sortedEvent(t)
+		createFilesAt(t, dir, june.Add(3*time.Hour), "IMG_3.JPG")
+		cfg := splitConfig(dir)
+		cfg.MinGroupSize = 1
+
+		if err := Split(cfg); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "2024 - 0615 - 1300", "IMG_3.JPG")); err != nil {
+			t.Error(err)
+		}
+	})
+
+	t.Run("files without a metadata date do not stretch an event", func(t *testing.T) {
+		dir := t.TempDir()
+		createFilesAt(t, dir, june.Add(30*time.Minute), event+"IMG_1.PNG", "IMG_3.JPG")
+		cfg := splitConfig(dir)
+		cfg.MinGroupSize = 1
+
+		if err := Split(cfg); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "2024 - 0615 - 1030", "IMG_3.JPG")); err != nil {
+			t.Error(err)
+		}
+	})
+}

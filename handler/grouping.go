@@ -17,6 +17,7 @@ type fileGroup struct {
 	folderName string
 	firstFile  FileMetadata
 	files      []FileMetadata
+	existing   []FileMetadata // files already sorted in folderName, which are not moved
 }
 
 // collectMediaFilesWithMetadata retrieves all media files with their EXIF/video metadata,

@@ -21,6 +21,7 @@ handler/             # Core logic package
   exif.go            # EXIF date/GPS extraction, MP4 metadata parsing
   merger.go          # Merge command, conflict resolution
   move.go            # Move planning: never replaces a file, same suffix for a photo and its companions
+  events.go          # Re-runs: new files join the dated folder of an event already sorted
   extensions.go      # Extension maps, executionContext (photo/video/raw detection)
   duplicates.go      # SHA256 duplicate detection with size pre-filtering
   cleanup.go         # Empty directory cleanup (multi-pass bottom-up)

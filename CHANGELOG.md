@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Empty GPS tags (0/0) created a `NaNN-NaNE` folder**
 - **A damaged GPS block discarded a valid capture date**
 - **A second run sorted nothing and reported success** when the folder already had dated subfolders: new or leftover files at the root were ignored. It now refreshes the orphan RAW files, then sorts the root
+- **The rest of an interrupted event got a second folder**, and its RAW files went to `orphan/` when their JPEG was in the first one. Files within `--delta` of an event already sorted now join its folder
 - **Small groups were split up**: their RAW files and videos went to `raw/` and `mov/` at the root. They now stay next to their photos
 - **A Finder copy (`IMG_1 (1).JPG`, `IMG_1 2.JPG`) was kept as the original** with `--move-duplicates`, and the real original went to `duplicates/`
 - **macOS `._` files were taken for photos**, and stopped the run on exFAT volumes

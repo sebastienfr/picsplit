@@ -68,15 +68,18 @@ func processGroup(cfg *Config, ctx *executionContext, group fileGroup, stats *Pr
 		}
 	}
 
-	return processFiles(cfg, ctx, group.files, group.folderName, true, stats, detector, planner)
+	return processFiles(cfg, ctx, group, true, stats, detector, planner)
 }
 
-// processFiles moves files into folder, relative to the base path ("" for the base path itself).
-// Without subfolders, RAW files and videos stay next to their photos instead of going to raw/ and mov/.
-func processFiles(cfg *Config, ctx *executionContext, files []FileMetadata, folder string, subfolders bool, stats *ProcessingStats, detector *DuplicateDetector, planner *movePlanner) error {
-	// A RAW file is paired when a photo of the same shot is in the same group
+// processFiles moves the files of group into its folder, relative to the base path ("" for the
+// base path itself). Without subfolders, RAW files and videos stay next to their photos
+// instead of going to raw/ and mov/.
+func processFiles(cfg *Config, ctx *executionContext, group fileGroup, subfolders bool, stats *ProcessingStats, detector *DuplicateDetector, planner *movePlanner) error {
+	files, folder := group.files, group.folderName
+
+	// A RAW file is paired when a photo of the same shot is in the same group or its folder
 	companions := make(map[string]bool)
-	for _, file := range files {
+	for _, file := range slices.Concat(files, group.existing) {
 		if name := file.FileInfo.Name(); ctx.isPhoto(name) && !ctx.isRaw(name) {
 			companions[photoKey(name)] = true
 		}
