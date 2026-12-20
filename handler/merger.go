@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -405,10 +406,10 @@ func removeEmptyFolders(root string) (int, error) {
 		return remaining, fmt.Errorf("failed to scan %s: %w", root, err)
 	}
 
-	for i := len(folders) - 1; i >= 0; i-- {
+	for _, folder := range slices.Backward(folders) {
 		// os.Remove refuses a folder that is not empty, which is the safety net here
-		if err := os.Remove(folders[i]); err != nil && remaining == 0 {
-			return remaining, fmt.Errorf("failed to remove folder %s: %w", folders[i], err)
+		if err := os.Remove(folder); err != nil && remaining == 0 {
+			return remaining, fmt.Errorf("failed to remove folder %s: %w", folder, err)
 		}
 	}
 

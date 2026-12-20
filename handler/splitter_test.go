@@ -373,7 +373,7 @@ func TestGroupFilesByGaps(t *testing.T) {
 		baseTime := time.Date(2024, 1, 15, 10, 0, 0, 0, time.Local)
 
 		var files []FileMetadata
-		for i := 0; i < 5; i++ {
+		for i := range 5 {
 			fileTime := baseTime.Add(time.Duration(i*10) * time.Minute)
 			name := fmt.Sprintf("photo%d.jpg", i)
 			createTestFile(t, tmpDir, name, fileTime)
@@ -438,7 +438,7 @@ func TestGroupFilesByGaps(t *testing.T) {
 
 		// Each file is 2 hours apart (delta = 1h)
 		var files []FileMetadata
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			fileTime := baseTime.Add(time.Duration(i*2) * time.Hour)
 			name := fmt.Sprintf("photo%d.jpg", i)
 			createTestFile(t, tmpDir, name, fileTime)

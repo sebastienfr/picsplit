@@ -1,5 +1,4 @@
 //go:build !windows
-// +build !windows
 
 package handler
 
@@ -37,7 +36,7 @@ func TestValidateMerge_TargetScanError(t *testing.T) {
 	if err := os.Chmod(restrictedDir, 0000); err != nil {
 		t.Fatalf("failed to change permissions: %v", err)
 	}
-	defer os.Chmod(restrictedDir, 0755) // Restore for cleanup
+	defer func() { _ = os.Chmod(restrictedDir, 0755) }() // Restore for cleanup
 
 	cfg := &MergeConfig{
 		SourceFolders: []string{source},

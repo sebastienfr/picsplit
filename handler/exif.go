@@ -191,7 +191,7 @@ func readVideoMetadata(r io.ReadSeeker) (videoMetadata, error) {
 	var md videoMetadata
 	var keys []string
 
-	_, err := mp4.ReadBoxStructure(r, func(h *mp4.ReadHandle) (interface{}, error) {
+	_, err := mp4.ReadBoxStructure(r, func(h *mp4.ReadHandle) (any, error) {
 		boxType := h.BoxInfo.Type
 		depth := len(h.Path)
 

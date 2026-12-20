@@ -67,7 +67,7 @@ help:
 	@echo "----- CODE QUALITY ---------------------------------------------------------------"
 	@echo "format               format all packages"
 	@echo "lint                 lint all packages with go vet"
-	@echo "lint-ci              lint with golangci-lint (comprehensive)"
+	@echo "lint-ci              lint with golangci-lint v2 (same version as the CI)"
 	@echo "tidy                 tidy go modules"
 	@echo "----- RELEASE --------------------------------------------------------------------"
 	@echo "release-snapshot     test GoReleaser build (local snapshot)"
@@ -129,11 +129,20 @@ lint:
 	@echo "Linting code with go vet..."
 	@go vet $(PKGS)
 
+# golangci-lint v2, installed locally (Homebrew); the CI reads its version from lint-ci/version
+GOLANGCI_LINT ?= golangci-lint
+GOLANGCI_LINT_VERSION := 2.16.0
+
 .PHONY: lint-ci
 lint-ci:
 	@echo "Linting code with golangci-lint..."
-	@which golangci-lint > /dev/null || (echo "golangci-lint not installed. Run: brew install golangci-lint" && exit 1)
-	@golangci-lint run --timeout=5m
+	@command -v $(GOLANGCI_LINT) >/dev/null 2>&1 || { echo "$(GOLANGCI_LINT) not found: install golangci-lint v$(GOLANGCI_LINT_VERSION) (brew install golangci-lint)"; exit 1; }
+	@$(GOLANGCI_LINT) version --short 2>/dev/null | grep -qx 'v\{0,1\}$(GOLANGCI_LINT_VERSION)' || echo "WARNING: local golangci-lint is $$($(GOLANGCI_LINT) version --short 2>/dev/null), the CI uses v$(GOLANGCI_LINT_VERSION): results may differ"
+	@$(GOLANGCI_LINT) run ./...
+
+.PHONY: lint-ci/version
+lint-ci/version:
+	@echo "v$(GOLANGCI_LINT_VERSION)"
 
 .PHONY: tidy
 tidy:

@@ -1,5 +1,4 @@
 //go:build !windows
-// +build !windows
 
 package handler
 
@@ -24,7 +23,7 @@ func TestValidate_PermissionErrors(t *testing.T) {
 	if err := os.Chmod(restrictedFile, 0000); err != nil {
 		t.Fatalf("failed to change permissions: %v", err)
 	}
-	defer os.Chmod(restrictedFile, 0644) // Restore for cleanup
+	defer func() { _ = os.Chmod(restrictedFile, 0644) }() // Restore for cleanup
 
 	cfg := &Config{
 		BasePath: tempDir,

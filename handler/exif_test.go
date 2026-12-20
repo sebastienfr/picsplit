@@ -3,6 +3,7 @@ package handler
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -199,13 +200,7 @@ func TestFindAssociatedJPEG(t *testing.T) {
 				// Verify that it's a JPEG file
 				ext := filepath.Ext(result)
 				validExts := []string{".jpg", ".JPG", ".jpeg", ".JPEG"}
-				valid := false
-				for _, validExt := range validExts {
-					if ext == validExt {
-						valid = true
-						break
-					}
-				}
+				valid := slices.Contains(validExts, ext)
 				if !valid {
 					t.Errorf("findCompanionPhotos() returned file with invalid extension: %v", ext)
 				}

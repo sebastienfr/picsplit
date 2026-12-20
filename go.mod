@@ -1,6 +1,6 @@
 module github.com/sebastienfr/picsplit
 
-go 1.26
+go 1.27
 
 require (
 	github.com/abema/go-mp4 v1.8.0

@@ -94,7 +94,6 @@ var (
 
 const (
 	// Default configuration values
-	defaultPath      = "."
 	defaultDelta     = 45 * time.Minute
 	defaultLogLevel  = "info"
 	defaultLogFormat = "text"

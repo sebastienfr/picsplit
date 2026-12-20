@@ -704,7 +704,7 @@ func TestMerge_MultipleFolders(t *testing.T) {
 
 	// Create 4 source folders with media files
 	sources := make([]string, 4)
-	for i := 0; i < 4; i++ {
+	for i := range 4 {
 		sources[i] = filepath.Join(tmpDir, fmt.Sprintf("folder%d", i+1))
 		createTestFileInDir(t, sources[i], fmt.Sprintf("photo%d.jpg", i+1), fmt.Sprintf("content%d", i+1))
 	}

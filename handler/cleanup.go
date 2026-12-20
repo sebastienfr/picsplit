@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -104,8 +105,7 @@ func CleanupEmptyDirs(rootPath string, mode ExecutionMode, force bool, customIgn
 
 	// Find initially empty directories for user confirmation
 	var emptyDirs []string
-	for i := len(allDirs) - 1; i >= 0; i-- {
-		dir := allDirs[i]
+	for _, dir := range slices.Backward(allDirs) {
 		empty, checkErr := isDirEmptyWithIgnored(dir, allIgnoredFiles)
 		if checkErr != nil {
 			slog.Warn("failed to check if directory is empty", "path", dir, "error", checkErr)
@@ -130,9 +130,7 @@ func CleanupEmptyDirs(rootPath string, mode ExecutionMode, force bool, customIgn
 	}
 
 	// Process all directories bottom-up (deepest first)
-	for i := len(allDirs) - 1; i >= 0; i-- {
-		dir := allDirs[i]
-
+	for _, dir := range slices.Backward(allDirs) {
 		empty, checkErr := isDirEmptyWithIgnored(dir, allIgnoredFiles)
 		if checkErr != nil {
 			result.FailedDirs[dir] = checkErr
@@ -192,12 +190,7 @@ func isDirEmptyWithIgnored(path string, ignoredFilesList []string) (bool, error)
 
 // isIgnoredFile checks if a file should be ignored
 func isIgnoredFile(name string, ignoredFilesList []string) bool {
-	for _, ignored := range ignoredFilesList {
-		if name == ignored {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(ignoredFilesList, name)
 }
 
 // removeIgnoredFiles removes all ignored files from a directory
@@ -252,13 +245,10 @@ func askConfirmation(emptyDirs []string) bool {
 		"action", "will be removed if confirmed")
 
 	// Display directories (max 10)
-	displayCount := len(emptyDirs)
-	if displayCount > 10 {
-		displayCount = 10
-	}
+	displayCount := min(len(emptyDirs), 10)
 
 	fmt.Println("\nEmpty directories to remove:")
-	for i := 0; i < displayCount; i++ {
+	for i := range displayCount {
 		fmt.Printf("  - %s\n", emptyDirs[i])
 	}
 	if len(emptyDirs) > 10 {

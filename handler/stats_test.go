@@ -203,7 +203,7 @@ func TestProcessingStats_Integration(t *testing.T) {
 	}
 
 	// Add warnings (non-critical errors)
-	for i := 0; i < 15; i++ {
+	for i := range 15 {
 		stats.Errors = append(stats.Errors, &PicsplitError{
 			Type: ErrTypeEXIF,
 			Op:   "extract_metadata",

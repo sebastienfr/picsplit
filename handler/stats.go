@@ -293,7 +293,7 @@ func (s *ProcessingStats) PrintSummary(dryRun bool) {
 				}
 			} else {
 				slog.Info("showing first 10 removed directories")
-				for i := 0; i < 10; i++ {
+				for i := range 10 {
 					slog.Info("removed empty directory", "path", s.EmptyDirsRemoved[i])
 				}
 				slog.Info("and more...", "additional", len(s.EmptyDirsRemoved)-10)

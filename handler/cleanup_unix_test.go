@@ -1,5 +1,4 @@
 //go:build !windows
-// +build !windows
 
 package handler
 
@@ -22,7 +21,7 @@ func TestCleanupEmptyDirs_PermissionError(t *testing.T) {
 	if err := os.Chmod(tmpDir, 0555); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chmod(tmpDir, 0755) // Restore permissions for cleanup
+	defer func() { _ = os.Chmod(tmpDir, 0755) }() // Restore permissions for cleanup
 
 	// Run cleanup
 	result, err := CleanupEmptyDirs(tmpDir, ModeRun, true, nil)

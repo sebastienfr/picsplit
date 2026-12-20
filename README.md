@@ -1045,7 +1045,7 @@ picsplit --version
 ### Build from Source
 
 **Requirements:**
-- Go 1.25 or later
+- Go 1.27 or later
 - Git
 
 **Steps:**
@@ -1141,7 +1141,7 @@ git push origin v2.5.3
 GitHub Actions will automatically build and publish the release.
 
 **Technology Stack:**
-- [Go 1.25](https://golang.org) - Programming language
+- [Go 1.27](https://golang.org) - Programming language
 - [urfave/cli v2](https://github.com/urfave/cli) - CLI framework
 - [log/slog](https://pkg.go.dev/log/slog) - Structured logging (Go stdlib)
 - [progressbar/v3](https://github.com/schollz/progressbar) - Real-time progress display

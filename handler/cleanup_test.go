@@ -304,15 +304,17 @@ func TestCleanupEmptyDirs_IgnoresSystemFiles(t *testing.T) {
 func TestIsDirEmpty(t *testing.T) {
 	tests := []struct {
 		name      string
-		setup     func(string) string
+		setup     func(*testing.T, string) string
 		wantEmpty bool
 		wantErr   bool
 	}{
 		{
 			name: "empty directory",
-			setup: func(tmpDir string) string {
+			setup: func(t *testing.T, tmpDir string) string {
 				dir := filepath.Join(tmpDir, "empty")
-				os.Mkdir(dir, 0755)
+				if err := os.Mkdir(dir, 0755); err != nil {
+					t.Fatal(err)
+				}
 				return dir
 			},
 			wantEmpty: true,
@@ -320,10 +322,14 @@ func TestIsDirEmpty(t *testing.T) {
 		},
 		{
 			name: "directory with file",
-			setup: func(tmpDir string) string {
+			setup: func(t *testing.T, tmpDir string) string {
 				dir := filepath.Join(tmpDir, "with_file")
-				os.Mkdir(dir, 0755)
-				os.WriteFile(filepath.Join(dir, "test.txt"), []byte("content"), 0644)
+				if err := os.Mkdir(dir, 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "test.txt"), []byte("content"), 0644); err != nil {
+					t.Fatal(err)
+				}
 				return dir
 			},
 			wantEmpty: false,
@@ -331,10 +337,14 @@ func TestIsDirEmpty(t *testing.T) {
 		},
 		{
 			name: "directory with subdirectory",
-			setup: func(tmpDir string) string {
+			setup: func(t *testing.T, tmpDir string) string {
 				dir := filepath.Join(tmpDir, "with_subdir")
-				os.Mkdir(dir, 0755)
-				os.Mkdir(filepath.Join(dir, "subdir"), 0755)
+				if err := os.Mkdir(dir, 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(filepath.Join(dir, "subdir"), 0755); err != nil {
+					t.Fatal(err)
+				}
 				return dir
 			},
 			wantEmpty: false,
@@ -342,10 +352,14 @@ func TestIsDirEmpty(t *testing.T) {
 		},
 		{
 			name: "directory with only .DS_Store",
-			setup: func(tmpDir string) string {
+			setup: func(t *testing.T, tmpDir string) string {
 				dir := filepath.Join(tmpDir, "with_ds_store")
-				os.Mkdir(dir, 0755)
-				os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte("metadata"), 0644)
+				if err := os.Mkdir(dir, 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte("metadata"), 0644); err != nil {
+					t.Fatal(err)
+				}
 				return dir
 			},
 			wantEmpty: true,
@@ -353,10 +367,14 @@ func TestIsDirEmpty(t *testing.T) {
 		},
 		{
 			name: "directory with only Thumbs.db",
-			setup: func(tmpDir string) string {
+			setup: func(t *testing.T, tmpDir string) string {
 				dir := filepath.Join(tmpDir, "with_thumbs")
-				os.Mkdir(dir, 0755)
-				os.WriteFile(filepath.Join(dir, "Thumbs.db"), []byte("metadata"), 0644)
+				if err := os.Mkdir(dir, 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "Thumbs.db"), []byte("metadata"), 0644); err != nil {
+					t.Fatal(err)
+				}
 				return dir
 			},
 			wantEmpty: true,
@@ -364,11 +382,17 @@ func TestIsDirEmpty(t *testing.T) {
 		},
 		{
 			name: "directory with system files and real file",
-			setup: func(tmpDir string) string {
+			setup: func(t *testing.T, tmpDir string) string {
 				dir := filepath.Join(tmpDir, "with_mixed")
-				os.Mkdir(dir, 0755)
-				os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte("metadata"), 0644)
-				os.WriteFile(filepath.Join(dir, "photo.jpg"), []byte("photo"), 0644)
+				if err := os.Mkdir(dir, 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, ".DS_Store"), []byte("metadata"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "photo.jpg"), []byte("photo"), 0644); err != nil {
+					t.Fatal(err)
+				}
 				return dir
 			},
 			wantEmpty: false,
@@ -376,7 +400,7 @@ func TestIsDirEmpty(t *testing.T) {
 		},
 		{
 			name: "non-existent directory",
-			setup: func(tmpDir string) string {
+			setup: func(t *testing.T, tmpDir string) string {
 				return filepath.Join(tmpDir, "does_not_exist")
 			},
 			wantEmpty: false,
@@ -387,7 +411,7 @@ func TestIsDirEmpty(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
-			path := tt.setup(tmpDir)
+			path := tt.setup(t, tmpDir)
 
 			empty, err := isDirEmpty(path)
 			if (err != nil) != tt.wantErr {
@@ -582,7 +606,7 @@ func TestCleanupEmptyDirs_InaccessibleSubdir(t *testing.T) {
 	if err := os.Chmod(subdir, 0000); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chmod(subdir, 0755) // Restore for cleanup
+	defer func() { _ = os.Chmod(subdir, 0755) }() // Restore for cleanup
 
 	// Run cleanup - should handle permission error gracefully
 	result, err := CleanupEmptyDirs(tmpDir, ModeRun, true, nil)
@@ -603,7 +627,7 @@ func TestCleanupEmptyDirs_VeryDeepNesting(t *testing.T) {
 
 	// Create very deep nesting (20 levels)
 	deepPath := tmpDir
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		deepPath = filepath.Join(deepPath, fmt.Sprintf("level%d", i))
 	}
 

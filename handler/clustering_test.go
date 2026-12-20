@@ -283,4 +283,4 @@ func (f *fakeFileInfo) Size() int64        { return f.size }
 func (f *fakeFileInfo) Mode() os.FileMode  { return f.mode }
 func (f *fakeFileInfo) ModTime() time.Time { return f.modTime }
 func (f *fakeFileInfo) IsDir() bool        { return f.isDir }
-func (f *fakeFileInfo) Sys() interface{}   { return nil }
+func (f *fakeFileInfo) Sys() any           { return nil }

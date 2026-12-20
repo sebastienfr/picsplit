@@ -338,10 +338,11 @@ func TestDuplicateDetector_GetStats(t *testing.T) {
 	detector.AddFile(file4, 22)
 
 	// Check files
-	detector.Check(file1, 7)
-	detector.Check(file2, 7)
-	detector.Check(file3, 9)
-	detector.Check(file4, 22)
+	for path, size := range map[string]int64{file1: 7, file2: 7, file3: 9, file4: 22} {
+		if _, _, err := detector.Check(path, size); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	totalFiles, uniqueSizes, potentialDuplicates, confirmedDuplicates := detector.GetStats()
 

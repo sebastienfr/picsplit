@@ -301,9 +301,6 @@ func TestPicsplitError_IsCritical(t *testing.T) {
 
 func TestPicsplitError_Details(t *testing.T) {
 	err := &PicsplitError{
-		Type: ErrTypeValidation,
-		Op:   "validate_extension",
-		Path: "/photos/IMG_001.orf",
 		Details: map[string]string{
 			"extension":  "orf",
 			"file_size":  "15MB",

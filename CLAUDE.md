@@ -4,7 +4,7 @@
 
 Go CLI tool that organizes photos and videos into dated folders based on EXIF metadata, GPS coordinates, and file timestamps. Two main commands: `split` (default) and `merge`.
 
-- **Language:** Go 1.26
+- **Language:** Go 1.27
 - **Module:** `github.com/sebastienfr/picsplit`
 - **CLI framework:** `urfave/cli/v2`
 - **Author:** Sebastien FRIESS
@@ -37,7 +37,7 @@ make build           # Build binary to ./bin/picsplit
 make test            # Run tests with race detector
 make test-coverage   # Tests + coverage report (target: 80%)
 make lint            # go vet
-make lint-ci         # golangci-lint (comprehensive)
+make lint-ci         # golangci-lint v2, version pinned for the CI
 make format          # go fmt
 make clean           # Clean artifacts
 make help            # Show all targets
@@ -74,7 +74,7 @@ Always use `make` targets — do not run go commands directly unless necessary.
 
 ## CI/CD
 
-- **GitHub Actions:** test (Go 1.25/1.26, ubuntu/macos/windows), lint (staticcheck), build, CodeQL
+- **GitHub Actions:** test (Go 1.27, ubuntu/macos/windows), lint (golangci-lint v2), build, CodeQL
 - **Release:** GoReleaser on tag push (`v*.*.*`), builds for linux/darwin/windows (amd64/arm64)
 - **Main branch:** `main`
 
