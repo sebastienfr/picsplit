@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--mode validate` failed on any folder with `.DS_Store`, PNG or other unknown files**, and suggested a flag that does not exist. Unknown files are now warnings, with the right flag; symbolic links are skipped as in a run
 - **`picsplit` without a folder sorted the current directory at once**. A run now needs an explicit folder (`.` for the current one)
 - **The Quick Start copied photos with `cp -r`**, which resets the dates used for files without metadata: it now uses `cp -Rp`
+- **`merge` refused folders holding a `.DS_Store` or an `orphan/` subfolder**: system files are now left behind and removed with their folder, and `orphan/` is merged like `mov/` and `raw/`. AppleDouble files (`._IMG_1.JPG`) are no longer moved apart from their file
+- **`merge --mode validate` missed conflicts between names that differ only in case**
+- **`merge` to another volume failed after its first file**: it is now refused before anything moves
 - **The same place got a new location folder on every `--gps` run**: new photos now join the existing location folder within `--gps-radius`, without geocoding it again
 - **A location was named after its mean position**, which can be a place nobody went to when photos along a road chain together, or near longitude 0 across the 180th meridian. It is now named after its most central photo
 - **The BigDataCloud fallback never answered after a Nominatim timeout**: each service now has its own time

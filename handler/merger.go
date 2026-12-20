@@ -56,7 +56,7 @@ type mergeStats struct {
 	conflicts        int
 }
 
-// isMediaFolderWithContext validates that a folder contains only media files and allowed subdirectories (mov/, raw/)
+// isMediaFolderWithContext validates that a folder contains only media files and allowed subdirectories (mov/, raw/, orphan/)
 // This prevents merging non-media folders (like GPS location folders or arbitrary directories)
 func isMediaFolderWithContext(folderPath string, ctx *executionContext) error {
 	entries, err := os.ReadDir(folderPath)
@@ -66,10 +66,10 @@ func isMediaFolderWithContext(folderPath string, ctx *executionContext) error {
 
 	for _, entry := range entries {
 		if entry.IsDir() {
-			// Only allow movFolderName and rawFolderName subdirectories
+			// Only allow the subfolders that split creates
 			dirName := strings.ToLower(entry.Name())
-			if dirName != movFolderName && dirName != rawFolderName {
-				return fmt.Errorf("folder %s contains non-media subdirectory: %s (only '%s' and '%s' subdirectories are allowed)", folderPath, entry.Name(), movFolderName, rawFolderName)
+			if dirName != movFolderName && dirName != rawFolderName && dirName != orphanFolderName {
+				return fmt.Errorf("folder %s contains non-media subdirectory: %s (only '%s', '%s' and '%s' subdirectories are allowed)", folderPath, entry.Name(), movFolderName, rawFolderName, orphanFolderName)
 			}
 
 			// Recursively validate subdirectories
@@ -78,8 +78,8 @@ func isMediaFolderWithContext(folderPath string, ctx *executionContext) error {
 				return err
 			}
 		} else {
-			// Check if file is a media file using context
-			if !ctx.isMediaFile(entry.Name()) && !isSidecar(entry.Name()) {
+			// Check if file is a media file using context; system files (.DS_Store…) stay behind
+			if !ctx.isMediaFile(entry.Name()) && !isSidecar(entry.Name()) && !isSystemFile(entry.Name()) {
 				return fmt.Errorf("folder %s contains non-media file: %s", folderPath, entry.Name())
 			}
 		}
@@ -220,6 +220,21 @@ func validateMergeFolders(sources []string, target string, ctx *executionContext
 		return err
 	}
 
+	// Files are moved, not copied: a move to another volume would fail halfway
+	targetVolume, err := nearestExisting(target)
+	if err != nil {
+		return err
+	}
+	for _, source := range sources {
+		same, err := sameVolume(source, targetVolume)
+		if err != nil {
+			return err
+		}
+		if !same {
+			return fmt.Errorf("source %s and target %s are on different volumes: merge moves files and cannot cross volumes, copy the source to the target volume first", source, target)
+		}
+	}
+
 	// Validate that folders contain only media files and allowed subdirectories
 	for _, source := range sources {
 		if err := isMediaFolderWithContext(source, ctx); err != nil {
@@ -237,7 +252,8 @@ func validateMergeFolders(sources []string, target string, ctx *executionContext
 	return nil
 }
 
-// collectFilesRecursive collects all files from a directory recursively, skipping symlinks
+// collectFilesRecursive collects all files from a directory recursively, skipping symlinks and
+// system files: .DS_Store belongs to its folder, and an AppleDouble file (._IMG_1.JPG) moves with its file
 func collectFilesRecursive(rootDir string) ([]string, error) {
 	var files []string
 
@@ -256,7 +272,7 @@ func collectFilesRecursive(rootDir string) ([]string, error) {
 		}
 
 		// Skip directories, collect only files
-		if !d.IsDir() {
+		if !d.IsDir() && !isSystemFile(d.Name()) {
 			files = append(files, path)
 		}
 
@@ -397,7 +413,7 @@ func removeEmptyFolders(root string) (int, error) {
 		}
 		if d.IsDir() {
 			folders = append(folders, path)
-		} else {
+		} else if !isSystemFile(d.Name()) {
 			remaining++
 		}
 		return nil
@@ -407,6 +423,7 @@ func removeEmptyFolders(root string) (int, error) {
 	}
 
 	for _, folder := range slices.Backward(folders) {
+		removeSystemFilesOfEmptyFolder(folder)
 		// os.Remove refuses a folder that is not empty, which is the safety net here
 		if err := os.Remove(folder); err != nil && remaining == 0 {
 			return remaining, fmt.Errorf("failed to remove folder %s: %w", folder, err)
@@ -414,6 +431,19 @@ func removeEmptyFolders(root string) (int, error) {
 	}
 
 	return remaining, nil
+}
+
+// removeSystemFilesOfEmptyFolder removes the system files (.DS_Store…) of a folder that holds nothing else
+func removeSystemFilesOfEmptyFolder(folder string) {
+	entries, err := os.ReadDir(folder)
+	if err != nil || slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.IsDir() || !isSystemFile(e.Name()) }) {
+		return
+	}
+	for _, entry := range entries {
+		if err := os.Remove(filepath.Join(folder, entry.Name())); err != nil {
+			slog.Debug("failed to remove system file", "file", entry.Name(), "error", err)
+		}
+	}
 }
 
 // replaceFile moves a file over the one already at its destination
@@ -548,7 +578,8 @@ func validateMerge(cfg *MergeConfig) error {
 		Warnings:        []string{},
 	}
 
-	// Collect files from all sources and detect conflicts
+	// Collect files from all sources and detect conflicts. Names are compared without case,
+	// like the default file systems of macOS and Windows do
 	targetFiles := make(map[string]bool) // Track files already in target
 
 	// Check if target exists and collect existing files
@@ -564,7 +595,7 @@ func validateMerge(cfg *MergeConfig) error {
 		} else {
 			for _, file := range existingFiles {
 				relPath, _ := filepath.Rel(cfg.TargetFolder, file)
-				targetFiles[relPath] = true
+				targetFiles[strings.ToLower(relPath)] = true
 			}
 		}
 	}
@@ -594,10 +625,10 @@ func validateMerge(cfg *MergeConfig) error {
 				continue
 			}
 
-			if targetFiles[relPath] {
+			if key := strings.ToLower(relPath); targetFiles[key] {
 				report.Conflicts++
 			} else {
-				targetFiles[relPath] = true
+				targetFiles[key] = true
 			}
 		}
 	}

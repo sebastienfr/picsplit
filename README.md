@@ -696,11 +696,14 @@ picsplit merge --force folder1 folder2 merged
 - `[q]` Quit: Abort merge
 
 The answer applies to the whole photo: its RAW, video and edited version (`IMG_E…`) are renamed, skipped or moved with it.
-A source folder is deleted only once it is empty.
+A source folder is deleted only once it is empty. System files (`.DS_Store`, `Thumbs.db`, `._*`) are not moved: they are removed with the folder, or kept when the folder keeps other files.
+
+Conflicts are found by name without case (`IMG_1.JPG` and `IMG_1.jpg`), like the file systems of macOS and Windows, also between two source folders, in every mode.
 
 **Limitations:**
 - ❌ Cannot merge GPS location folders (e.g., `48.8566N-2.3522E/`)
-- ✅ Only time-based folders (e.g., `2024 - 1220 - 0900/`)
+- ❌ Cannot merge to another volume (external disk, network share): files are moved, not copied. Copy the folder to the target volume first
+- ✅ Only time-based folders (e.g., `2024 - 1220 - 0900/`), with their `mov/`, `raw/` and `orphan/` subfolders
 
 ---
 
