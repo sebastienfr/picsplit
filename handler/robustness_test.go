@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -217,5 +218,42 @@ func TestExtractMetadata_IFDCycleDoesNotHang(t *testing.T) {
 				t.Fatal("metadata extraction hangs on a directory loop")
 			}
 		})
+	}
+}
+
+func TestValidate_RejectsIneffectiveOptions(t *testing.T) {
+	dir := t.TempDir()
+	tests := []struct {
+		name   string
+		change func(*Config)
+		want   string
+	}{
+		{"delta under a minute", func(c *Config) { c.Delta = 30 * time.Second }, "at least 1 minute"},
+		{"geocoding without GPS", func(c *Config) { c.GPSUseGeocoding = true }, "--gps-geocoding requires --gps"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := DefaultConfig(dir)
+			tt.change(cfg)
+			if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("got %v, want %q", err, tt.want)
+			}
+		})
+	}
+	cfg := DefaultConfig(dir)
+	cfg.Delta = time.Minute
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("a one minute delta should be valid: %v", err)
+	}
+}
+
+func TestCreateProgressBar_HiddenForQuietLevels(t *testing.T) {
+	for _, level := range []string{"warn", "warning", "error", "debug"} {
+		if createProgressBar(10, "test", level, "text") != nil {
+			t.Errorf("no progress bar expected at level %s", level)
+		}
+	}
+	if createProgressBar(10, "test", "info", "text") == nil {
+		t.Error("a progress bar is expected at level info")
 	}
 }

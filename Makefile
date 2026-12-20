@@ -2,7 +2,7 @@
 # -----------------------------------------------------------------
 
 # Go environment
-GO=$(firstword $(subst :, ,$(GOPATH)))
+GO=$(firstword $(subst :, ,$(shell go env GOPATH)))
 PKGS=$(shell go list ./... | grep -v /vendor/)
 GOFLAGS=-mod=readonly
 

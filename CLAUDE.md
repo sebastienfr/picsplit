@@ -71,7 +71,6 @@ Always use `make` targets — do not run go commands directly unless necessary.
 - `rwcarlsen/goexif` — EXIF metadata extraction
 - `abema/go-mp4` — MP4/MOV video metadata
 - `schollz/progressbar/v3` — Terminal progress bars
-- `mattn/go-isatty` — TTY detection
 
 ## CI/CD
 

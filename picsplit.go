@@ -27,7 +27,7 @@ var (
 	path = "."
 
 	// delta -delta : change the default (30min) delta time between 2 events to be split
-	durationDelta = 30 * time.Minute
+	durationDelta = defaultDelta
 
 	// movie -nomvmov : do not move the movie files in a separate subfolder called mov
 	noMoveMovie = false
@@ -111,6 +111,7 @@ const (
 	flagForce     = "force"
 	flagLogLevel  = "log-level"
 	flagLogFormat = "log-format"
+	flagGPSRadius = "gps-radius"
 )
 
 // parseExtensions parses comma-separated extension string into slice
@@ -162,7 +163,7 @@ func checkMergeFlagPlacement(c *cli.Context) error {
 }
 
 // setupLogger initializes the slog logger with the specified level and format
-func setupLogger(logLevel, logFormat string) {
+func setupLogger(logLevel, logFormat string) error {
 	var level slog.Level
 	switch strings.ToLower(logLevel) {
 	case "debug":
@@ -174,7 +175,7 @@ func setupLogger(logLevel, logFormat string) {
 	case "error":
 		level = slog.LevelError
 	default:
-		level = slog.LevelInfo // Default to info if invalid
+		return fmt.Errorf("unknown log level %q: use debug, info, warn or error", logLevel)
 	}
 
 	opts := &slog.HandlerOptions{Level: level}
@@ -186,20 +187,27 @@ func setupLogger(logLevel, logFormat string) {
 	case "text":
 		handler = slog.NewTextHandler(os.Stdout, opts)
 	default:
-		handler = slog.NewTextHandler(os.Stdout, opts) // Default to text if invalid
+		return fmt.Errorf("unknown log format %q: use text or json", logFormat)
 	}
 
 	logger := slog.New(handler)
 	slog.SetDefault(logger)
+	return nil
+}
+
+// printHeader shows the banner on stderr, so that it never mixes with the logs, and only
+// to a person reading text logs at the info level or below
+func printHeader(logLevel, logFormat string) {
+	level := strings.ToLower(logLevel)
+	if strings.ToLower(logFormat) == "text" && (level == "debug" || level == "info") {
+		fmt.Fprintln(os.Stderr, string(header))
+	}
 }
 
 // getBuildInfo returns version information from build metadata
 // Version is injected via ldflags, VCS info comes from runtime/debug (Go 1.18+)
 func getBuildInfo() (string, string, string, string) {
 	localBuildTime := buildTime // From ldflags
-	if localBuildTime == "" {
-		localBuildTime = time.Now().Format(time.RFC3339)
-	}
 	commitTime := ""
 	gitHash := "unknown"
 
@@ -242,19 +250,19 @@ func main() {
 	// Share version with handler package for user-agent strings
 	handler.Version = version
 
-	// Parse build time (prefer local build time)
+	// Parse build time (prefer local build time); a build without one does not know it
+	builtOn := "unknown"
 	buildTimeObj, err := time.Parse(time.RFC3339, localBuildTime)
 	if err != nil {
 		// Try parsing as simple format from Makefile
 		buildTimeObj, err = time.Parse("2006-01-02 15:04:05 MST", localBuildTime)
-		if err != nil {
-			buildTimeObj = time.Now()
-		}
+	}
+	if err == nil {
+		builtOn = buildTimeObj.Format("2006-01-02 15:04:05 -0700 MST")
 	}
 
 	// Format version string with build info
-	versionStr := version + ", built on " + buildTimeObj.Format("2006-01-02 15:04:05 -0700 MST") +
-		", git hash " + gitHash
+	versionStr := version + ", built on " + builtOn + ", git hash " + gitHash
 	if commitTime != "" {
 		commitTimeObj, err := time.Parse(time.RFC3339, commitTime)
 		if err == nil {
@@ -340,11 +348,10 @@ func main() {
 					},
 				},
 				Action: func(c *cli.Context) error {
-					// Init logger
-					setupLogger(c.String(flagLogLevel), c.String(flagLogFormat))
-
-					// Print header
-					fmt.Println(string(header))
+					if err := setupLogger(c.String(flagLogLevel), c.String(flagLogFormat)); err != nil {
+						return err
+					}
+					printHeader(c.String(flagLogLevel), c.String(flagLogFormat))
 
 					// Validate arguments
 					if err := checkMergeFlagPlacement(c); err != nil {
@@ -468,7 +475,7 @@ func main() {
 			Usage:       "Enable GPS location clustering (group by location then time)",
 		},
 		&cli.Float64Flag{
-			Name:        "gps-radius",
+			Name:        flagGPSRadius,
 			Aliases:     []string{"gr"},
 			Value:       15000.0,
 			Destination: &gpsRadius,
@@ -559,11 +566,15 @@ func main() {
 	// main action
 	// sub action are also possible
 	app.Action = func(c *cli.Context) error {
-		// init log options from command line params
-		setupLogger(c.String(flagLogLevel), c.String(flagLogFormat))
+		if err := setupLogger(c.String(flagLogLevel), c.String(flagLogFormat)); err != nil {
+			return err
+		}
+		printHeader(c.String(flagLogLevel), c.String(flagLogFormat))
 
-		// print header
-		fmt.Println(string(header))
+		// An option of GPS mode does nothing without it, and the files would already be sorted
+		if c.IsSet(flagGPSRadius) && !useGPS {
+			return fmt.Errorf("--%s requires --gps", flagGPSRadius)
+		}
 
 		if c.NArg() == 1 {
 			path = c.Args().Get(0)
@@ -669,7 +680,8 @@ func main() {
 	// run the app
 	err = app.Run(os.Args)
 	if err != nil {
-		slog.Error("runtime error", "error", err)
+		// On stderr, so that it shows even when the logs are redirected to a file
+		fmt.Fprintf(os.Stderr, "picsplit: %v\n", err)
 		os.Exit(1)
 	}
 

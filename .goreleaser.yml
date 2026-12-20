@@ -10,7 +10,7 @@ before:
 
 builds:
   - id: picsplit
-    main: ./picsplit.go
+    main: .
     binary: picsplit
     env:
       - CGO_ENABLED=0
@@ -19,6 +19,7 @@ builds:
     ldflags:
       - -s -w
       - -X main.version={{.Version}}
+      - -X main.buildTime={{.Date}}
     
     # Target platforms
     goos:
@@ -67,9 +68,9 @@ changelog:
   use: github
   filters:
     exclude:
-      - '^docs:'
-      - '^test:'
-      - '^chore:'
+      - '^docs(\(.+\))?:'
+      - '^test(\(.+\))?:'
+      - '^chore(\(.+\))?:'
       - 'typo'
   groups:
     - title: 'New Features'

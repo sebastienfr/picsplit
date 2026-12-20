@@ -1,6 +1,9 @@
 package main
 
 import (
+	"io"
+	"log/slog"
+	"os"
 	"testing"
 
 	"github.com/urfave/cli/v2"
@@ -11,29 +14,59 @@ func TestSetupLogger(t *testing.T) {
 		name      string
 		logLevel  string
 		logFormat string
+		wantErr   bool
 	}{
-		{"debug level with text format", "debug", "text"},
-		{"info level with text format", "info", "text"},
-		{"warn level with text format", "warn", "text"},
-		{"error level with text format", "error", "text"},
-		{"debug level with json format", "debug", "json"},
-		{"info level with json format", "info", "json"},
-		{"invalid level defaults to info", "invalid", "text"},
-		{"invalid format defaults to text", "info", "invalid"},
-		{"case insensitive level", "DEBUG", "text"},
-		{"case insensitive format", "info", "JSON"},
-		{"warning alias for warn", "warning", "text"},
+		{"debug level with text format", "debug", "text", false},
+		{"info level with text format", "info", "text", false},
+		{"warn level with text format", "warn", "text", false},
+		{"error level with text format", "error", "text", false},
+		{"debug level with json format", "debug", "json", false},
+		{"info level with json format", "info", "json", false},
+		{"invalid level", "invalid", "text", true},
+		{"invalid format", "info", "xml", true},
+		{"case insensitive level", "DEBUG", "text", false},
+		{"case insensitive format", "info", "JSON", false},
+		{"warning alias for warn", "warning", "text", false},
 	}
 
+	saved := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(saved) })
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Test that setupLogger doesn't panic
-			defer func() {
-				if r := recover(); r != nil {
-					t.Errorf("setupLogger(%q, %q) panicked: %v", tt.logLevel, tt.logFormat, r)
-				}
-			}()
-			setupLogger(tt.logLevel, tt.logFormat)
+			if err := setupLogger(tt.logLevel, tt.logFormat); (err != nil) != tt.wantErr {
+				t.Errorf("setupLogger(%q, %q) = %v, want error %v", tt.logLevel, tt.logFormat, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestPrintHeader(t *testing.T) {
+	tests := []struct {
+		logLevel, logFormat string
+		shown               bool
+	}{
+		{"info", "text", true},
+		{"debug", "text", true},
+		{"warn", "text", false},
+		{"error", "text", false},
+		{"info", "json", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.logLevel+" "+tt.logFormat, func(t *testing.T) {
+			saved := os.Stderr
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			os.Stderr = w
+			printHeader(tt.logLevel, tt.logFormat)
+			os.Stderr = saved
+			_ = w.Close()
+			out, _ := io.ReadAll(r)
+
+			if shown := len(out) > 0; shown != tt.shown {
+				t.Errorf("banner shown on stderr: %v, want %v", shown, tt.shown)
+			}
 		})
 	}
 }

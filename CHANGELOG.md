@@ -45,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--mode validate` failed on any folder with `.DS_Store`, PNG or other unknown files**, and suggested a flag that does not exist. Unknown files are now warnings, with the right flag; symbolic links are skipped as in a run
 - **`picsplit` without a folder sorted the current directory at once**. A run now needs an explicit folder (`.` for the current one)
 - **The Quick Start copied photos with `cp -r`**, which resets the dates used for files without metadata: it now uses `cp -Rp`
+- **`--log-format json` did not give valid JSON**: the banner now goes to stderr, and only for text logs at the info level or below. The final error also goes to stderr, so it shows when the logs are redirected. `--log-level warn` and `error` hide the progress bar
+- **Unknown or ineffective options were accepted silently**: an unknown `--log-level` or `--log-format`, `--gps-radius` or `--gps-geocoding` without `--gps`, and a `--delta` under one minute, whose sessions would share a folder, are now refused
+- **`picsplit --version` showed the current time as build date**, and release binaries an unknown git hash
+- **A tag published binaries without running the tests**, and `make install` wrote to `/bin` when `GOPATH` was not exported
 - **`merge` refused folders holding a `.DS_Store` or an `orphan/` subfolder**: system files are now left behind and removed with their folder, and `orphan/` is merged like `mov/` and `raw/`. AppleDouble files (`._IMG_1.JPG`) are no longer moved apart from their file
 - **`merge --mode validate` missed conflicts between names that differ only in case**
 - **`merge` to another volume failed after its first file**: it is now refused before anything moves

@@ -991,10 +991,11 @@ rm -rf ./photos/duplicates/
 | `--version` | `-v` | - | Display version information |
 | `--mode` | `-m` | `run` | Execution mode: `validate` (fast check), `dryrun` (simulate), `run` (execute) |
 | `--use-exif` | `-ue` | `true` | Use EXIF metadata for dates |
-| `--delta` | `-d` | `45m` | Time gap between sessions (e.g., `1h`, `30m`) |
+| `--delta` | `-d` | `45m` | Time gap between sessions (e.g., `1h`, `30m`), at least `1m` |
+| `--min-group-size` | `--mgs` | `5` | Minimum number of files for a dated folder; smaller groups stay at the top level (`0` or `1`: always a folder) |
 | `--gps` | `-g` | `false` | Enable GPS location clustering |
-| `--gps-radius` | `-gr` | `15000` | GPS clustering radius in meters (15km) |
-| `--gps-geocoding` | `--gpsg` | `false` | Use reverse geocoding for GPS location names (requires internet, slower due to API rate limits) |
+| `--gps-radius` | `-gr` | `15000` | GPS clustering radius in meters (15km), requires `--gps` |
+| `--gps-geocoding` | `--gpsg` | `false` | Use reverse geocoding for GPS location names (requires `--gps` and internet, slower due to API rate limits) |
 | `--continue-on-error` | `--coe` | `false` | Continue processing despite errors (collect all errors instead of stopping at first failure) |
 | `--cleanup-empty-dirs` | `--ced` | `false` | Automatically remove empty directories after processing |
 | `--cleanup-ignore` | `--ci` | - | Additional files to ignore when checking if directory is empty (comma-separated, e.g., `.picasa.ini,.nomedia`) |
@@ -1002,8 +1003,8 @@ rm -rf ./photos/duplicates/
 | `--skip-duplicates` | `--sd` | `false` | Skip duplicate files automatically (requires `--detect-duplicates`) |
 | `--move-duplicates` | `--md` | `false` | Move duplicates to `duplicates/` folder (requires `--detect-duplicates`, mutually exclusive with `--skip-duplicates`) |
 | `--force` | `-f` | `false` | Skip confirmation prompts (cleanup). `merge` has its own `--force` |
-| `--log-level` | - | `info` | Log level: `debug`, `info`, `warn`, `error` |
-| `--log-format` | - | `text` | Log format: `text` or `json` |
+| `--log-level` | `-l` | `info` | Log level: `debug`, `info`, `warn`, `error`. At `warn` and `error`, no banner nor progress bar |
+| `--log-format` | `--lf` | `text` | Log format: `text` or `json`. The logs go to stdout; the banner, the progress bar and a final error go to stderr |
 | `--nomvmov` | `-nmm` | `false` | Don't separate videos into `mov/` folder |
 | `--nomvraw` | `-nmr` | `false` | Don't separate RAW into `raw/` folder |
 | `--separate-orphan` | `-so` | `true` | Separate unpaired RAW files to `orphan/` folder |
@@ -1019,6 +1020,7 @@ rm -rf ./photos/duplicates/
 | `--force` | `false` | Do not ask on conflict: keep both files, or one copy when identical |
 | `--log-level` | `info` | Log level: `debug`, `info`, `warn`, `error` |
 | `--log-format` | `text` | Log format: `text` or `json` |
+| `--photo-ext`, `--video-ext`, `--raw-ext` | - | Add custom extensions, as for the main command |
 
 **Full help:**
 ```bash
@@ -1196,7 +1198,7 @@ File moves are atomic operations. If picsplit crashes:
 
 Run picsplit again on the same folder: it sorts the files still at the root and leaves the dated folders as they are, apart from moving RAW files that lost their JPEG to `orphan/`. The same applies when you add new photos to a sorted folder.
 
-Files that belong to an event already sorted join its folder, even when they are fewer than `--min-group-size`: within `--delta` of a photo or video in that folder whose date comes from its metadata. This applies to the time-based layout; with `--gps`, new files get folders of their own.
+Files that belong to an event already sorted join its folder, even when they are fewer than `--min-group-size`: within `--delta` of a photo or video in that folder whose date comes from its metadata. With `--gps`, new files join the location folder within `--gps-radius`, in dated folders of their own.
 
 </details>
 

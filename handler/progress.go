@@ -11,11 +11,11 @@ import (
 // createProgressBar creates a progress bar if conditions are met
 // Returns nil if progress bar should not be displayed
 func createProgressBar(total int, description string, logLevel string, logFormat string) *progressbar.ProgressBar {
-	isDebug := strings.ToLower(logLevel) == "debug"
+	level := strings.ToLower(logLevel)
 	isJSON := strings.ToLower(logFormat) == "json"
 
-	// Don't show progress bar in debug or json mode
-	if isDebug || isJSON {
+	// Don't show progress bar in debug or json mode, nor when only warnings or errors are wanted
+	if level == "debug" || level == "warn" || level == "warning" || level == "error" || isJSON {
 		return nil
 	}
 

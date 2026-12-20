@@ -99,6 +99,14 @@ func (c *Config) Validate() error {
 		return errors.New("GPS radius must be positive when GPS clustering is enabled")
 	}
 
+	if c.Delta < time.Minute {
+		return errors.New("delta must be at least 1 minute: folder names stop at the minute, so shorter sessions would share a folder")
+	}
+
+	if c.GPSUseGeocoding && !c.UseGPS {
+		return errors.New("--gps-geocoding requires --gps")
+	}
+
 	if c.SkipDuplicates && !c.DetectDuplicates {
 		return errors.New("--skip-duplicates requires --detect-duplicates")
 	}
