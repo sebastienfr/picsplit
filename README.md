@@ -283,6 +283,8 @@ picsplit --video-ext dng --use-exif --delta 2h ./wedding-footage
 
 picsplit continuously evolves with new features based on user feedback.
 
+The changes of each release since v2.10.0 are listed in the [CHANGELOG](CHANGELOG.md).
+
 ### ✅ v2.9.0 - Smart Folder Creation & GPS Improvements (Released - January 2026)
 
 **Goal**: Make GPS clustering work with real-world iPhone backups and reduce folder clutter.
@@ -1059,8 +1061,8 @@ picsplit --version
 
 **Example for macOS Apple Silicon:**
 ```bash
-curl -LO https://github.com/sebastienfr/picsplit/releases/download/v2.5.2/picsplit_2.5.2_darwin_arm64.tar.gz
-tar -xzf picsplit_2.5.2_darwin_arm64.tar.gz
+curl -LO https://github.com/sebastienfr/picsplit/releases/download/v2.12.0/picsplit_2.12.0_darwin_arm64.tar.gz
+tar -xzf picsplit_2.12.0_darwin_arm64.tar.gz
 sudo mv picsplit /usr/local/bin/
 picsplit --version
 ```

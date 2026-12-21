@@ -15,11 +15,16 @@ Go CLI tool that organizes photos and videos into dated folders based on EXIF me
 picsplit.go          # CLI entry point, flag parsing, app configuration
 handler/             # Core logic package
   config.go          # Config/MergeConfig structs, validation, defaults
-  splitter.go        # Main Split orchestration, file grouping, processing
+  splitter.go        # Main Split orchestration
+  grouping.go        # File collection (subfolders included), sorting, time-based grouping
+  processing.go      # Group processing: duplicates, moves, RAW and video subfolders
+  organized.go       # Detection of dated, special and already organized folders
   clustering.go      # DBSCAN-like GPS clustering, time sub-grouping
   geo.go             # Haversine distance, centroid, reverse geocoding (Nominatim/BigDataCloud)
   exif.go            # EXIF date/GPS extraction, MP4 metadata parsing
+  filetime*.go       # Date of a file without metadata: earliest of creation and modification times (per OS)
   merger.go          # Merge command, conflict resolution
+  volume_*.go        # sameVolume: merge moves files on one volume, copies and checks them across volumes
   move.go            # Move planning: never replaces a file, same suffix for a photo and its companions
   events.go          # Re-runs: new files join the dated folder of an event already sorted
   extensions.go      # Extension maps, executionContext (photo/video/raw detection)
