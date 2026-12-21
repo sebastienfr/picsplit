@@ -75,7 +75,7 @@ Always use `make` targets — do not run go commands directly unless necessary.
 ## CI/CD
 
 - **GitHub Actions:** test (Go 1.27, ubuntu/macos/windows), lint (golangci-lint v2), build, CodeQL
-- **Release:** GoReleaser on tag push (`v*.*.*`), builds for linux/darwin/windows (amd64/arm64)
+- **Release:** GoReleaser on tag push (`v*.*.*`), builds for linux and darwin (amd64/arm64) and windows (amd64 only: arm64 is excluded in `.goreleaser.yml`)
 - **Main branch:** `main`
 
 ## Known Issues
